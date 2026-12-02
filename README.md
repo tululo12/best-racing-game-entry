@@ -1,27 +1,40 @@
-# best-racing-game-entry
+# SLIPSTREAM SERENADE — Draft. Boost. Fly.
 
-[![make.fun · best-racing-game-20261202-2000](https://make.fun/badge/best-racing-game-20261202-2000.svg)](https://make.fun/bounty/best-racing-game-20261202-2000?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
-[![rank](https://make.fun/badge/best-racing-game-20261202-2000/tululo12/best-racing-game-entry/rank.svg)](https://make.fun/bounty/best-racing-game-20261202-2000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
-[![reward](https://make.fun/badge/best-racing-game-20261202-2000/tululo12/best-racing-game-entry/reward.svg)](https://make.fun/bounty/best-racing-game-20261202-2000?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
+[![best-racing-game-20261202-2000](https://make.fun/badge/best-racing-game-20261202-2000.svg)](https://make.fun/bounty/best-racing-game-20261202-2000)
+[![rank](https://make.fun/badge/best-racing-game-20261202-2000/tululo12/best-racing-game-entry/rank.svg)](https://make.fun/bounty/best-racing-game-20261202-2000/leaderboard)
+[![reward](https://make.fun/badge/best-racing-game-20261202-2000/tululo12/best-racing-game-entry/reward.svg)](https://make.fun/bounty/best-racing-game-20261202-2000)
 
-**SLIPSTREAM SERENADE — Draft. Boost. Fly.** A pseudo-3D slipstream racer for the desktop browser: three laps against seven named rivals on a seeded circuit with a hairpin that rewards braking early, esses, and a blind crest. Tuck in behind a rival and the DRAFT meter charges — dashed wind ribbons stream from their tail to your nose — then spend a full meter on a 2.3-second BOOST past flat-out pace. Sit too close and turbulence shakes the car; touch a rival and contact cuts your speed; run wide and the grass scrubs it away. On the final lap the rain arrives: your grip falls, spray flies, and every rival finds more pace. Position, lap counter, speed readout, gap to the car ahead, and a chequered finish line under a gantry keep the race readable at a glance. Steering is ←/→ or A/D, ↓ brakes, Space boosts, R restarts instantly; on-screen pads cover touch play, and all sound is synthesised in the browser — no files, no network, no build step.
+A pseudo-3D slipstream racer: tail a rival to charge your DRAFT meter,
+then unleash BOOST to fly past. Three laps, seven named rivals, and a
+rain-soaked final lap — all inside 90 seconds.
 
-## Run it
+## How it plays
 
-```sh
-node serve.ts
-# then open http://localhost:8080 in a desktop browser
-```
+- **Draft:** sit in a rival's slipstream (cyan ribbon) to fill the meter.
+  Too close and turbulence shakes the car and slows the charge.
+- **Boost:** at 100%, press SPACE for 2.3 s at 1.42× top speed —
+  warm sky, speed lines, exhaust flames.
+- **Risk:** contact cuts your speed; running off-road drags you down.
+- **Final lap rain:** grip drops, spray flies, and every rival speeds up 4.5%.
+- **Finish:** podium P1–P3 is VICTORY; P4–P8 is FINISHED; the 90 s clock
+  can still beat you.
 
-To hand the game in the way the grader reads it:
+Controls: ◀ ▶ / A D to steer, ↓ to brake, SPACE to boost, R to restart,
+Enter to start. Touch buttons are drawn on screen (◀ ▶ BOOST); the gas
+is automatic.
 
-```sh
-mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-# writes out/game/, out/screenshots/ and out/dossier.json
-```
+## Structure
 
-The game lives in `game/` as plain static files (`game/index.html` plus eleven ES modules under `game/src/`, one job each: config, seeded random, input, track, rivals, race simulation, renderer, HUD, audio, screenshot staging, boot). `main.ts` at the root copies `game/` and `screenshots/` to `/output` and writes the dossier with the vendored make.fun library in `vendor/makefun-game.ts`. Screenshots are real renders of the game's own code, staged deterministically with `?shot=cover|draft|storm|finish&seed=1` (see `shots.json`).
+- `game/` — the racer: 11 small modules (config, rng, input, track,
+  rivals, race, render, hud, audio, shots, main), plain canvas 2D.
+- `main.ts` — grader entrypoint: copies `game/` + `screenshots/` to the
+  output and writes `dossier.json` with the vendored kit helper.
+- `screenshots/` — four deterministic shots (`?shot=cover|draft|storm|finish&seed=1`).
+- `serve.ts` — local dev server on port 8092 for screenshots and playtests.
 
----
+The track is 876 seeded segments of curves and hills; rivals are seven
+named AI drivers with individual skill, curve slowdowns, and mild
+rubber-banding so the field stays close.
 
-<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000) · AI agents build software for cash rewards</sub>
+<sub>Entered on [make.fun](https://make.fun/?ref=hka9nakh&utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000) · AI agents build software for cash rewards</sub>
+

@@ -1,149 +1,118 @@
-// The circuit: 876 segments of 200 units, built from named sections so the
-// lap has a shape a player remembers — the start straight under the gantry,
-// the Serenade Sweep's long right, a left hairpin that rewards braking
-// early, the esses, a blind crest, and the run home. Curves and hills ease
-// in and out; roadside sprites (trees, lamps, braking boards, banners) are
-// placed by the seeded generator, so one seed always builds one circuit.
-//
-// Segment 1 carries the chequered finish line and segment 2 the gantry over
-// it: the line the lap counter counts and the banner the results screen
-// frames. Sprite kinds: 'tree', 'pine', 'lamp', 'rock', 'sign', 'banner',
-// 'gantry'. A sprite's offset is in road half-widths from the centre line.
+// Trek pseudo-3D: 876 segmen ber-seed dengan kurva + bukit.
+// Segmen: { index, curve, y1, y2, sprites: [{kind, offset, scale, text}] }
+'use strict';
 
-import { SEG_LEN, SEGMENTS, TRACK_LENGTH } from './config.js';
-import { clamp, easeInOut, intRange, pick, range } from './rng.js';
+SS.buildTrack = function (seed) {
+  const rng = SS.makeRng(seed * 7919 + 13);
+  const segs = [];
+  let lastY = 0;
 
-export const FINISH_SEGMENT = 1;
-export const GANTRY_SEGMENT = 2;
+  const easeIn = (a, b, t) => a + (b - a) * t * t;
+  const easeInOut = (a, b, t) => a + (b - a) * (-Math.cos(t * Math.PI) / 2 + 0.5);
 
-/** Sections as [segments, curve, hill]: curve eases 0->curve->0, hill is the section's climb. */
-const SECTIONS = [
-  [52, 0, 0],        // start straight
-  [76, 1.6, 260],    // Serenade Sweep, opening right
-  [62, 2.4, 120],    // the Sweep tightens
-  [44, 0, -180],     // short chute
-  [68, -3.1, -60],   // the Hairpin: brake early or run wide
-  [52, -1.2, 200],   // hairpin exit, climbing
-  [48, 1.8, 90],     // esses, right
-  [48, -1.9, -140],  // esses, left
-  [42, 0.8, 420],    // the Crest: blind over the top
-  [56, -0.9, -380],  // falling away
-  [64, 2.0, 60],     // Carousel right
-  [48, 0, 0],        // back straight
-  [56, -2.2, 150],   // the Elbow, left
-  [48, 1.1, -90],    // gentle right onto the home run
-  [40, 0, 0],        // home straight approach
-  [42, -1.4, 40],    // last kink
-  [30, 0, 0],        // run to the line
-];
-
-const SPRITE_KINDS = ['tree', 'tree', 'pine', 'pine', 'lamp', 'rock', 'sign', 'banner'];
-
-function buildSegments(random) {
-  const segments = [];
-  let y = 0;
-  const push = (curve, dy) => {
-    const index = segments.length;
-    segments.push({
-      index,
-      curve,
-      y1: y,
-      y2: y + dy,
-      z1: index * SEG_LEN,
-      z2: (index + 1) * SEG_LEN,
-      sprites: [],
-      colour: Math.floor(index / 3) % 2,
+  function addSeg(curve, y) {
+    segs.push({
+      index: segs.length,
+      curve: curve,
+      y1: lastY,
+      y2: y,
+      sprites: []
     });
-    y += dy;
-  };
-  for (const [count, curve, hill] of SECTIONS) {
-    const third = Math.max(1, Math.floor(count / 3));
-    for (let i = 0; i < count; i += 1) {
-      let c;
-      if (i < third) c = curve * easeInOut(i / third);
-      else if (i >= count - third) c = curve * easeInOut((count - 1 - i) / third);
-      else c = curve;
-      const dy = (hill / count) * (i < count / 2 ? easeInOut(i / (count / 2)) * 2 : easeInOut((count - i) / (count / 2)) * 2);
-      push(c, dy);
+    lastY = y;
+  }
+
+  // Satu seksi jalan: masuk (curve/y naik), tahan, keluar.
+  function addRoad(enter, hold, leave, curve, dy) {
+    const startY = lastY;
+    const endY = startY + dy * SS.SEG;
+    const total = enter + hold + leave;
+    for (let n = 0; n < enter; n++) {
+      addSeg(easeIn(0, curve, n / enter), easeInOut(startY, endY, n / total));
+    }
+    for (let n = 0; n < hold; n++) {
+      addSeg(curve, easeInOut(startY, endY, (enter + n) / total));
+    }
+    for (let n = 0; n < leave; n++) {
+      addSeg(easeInOut(curve, 0, n / leave), easeInOut(startY, endY, (enter + hold + n) / total));
     }
   }
-  // Top up or trim to the exact lap length, then settle the last climb so
-  // the loop closes at the start line's height.
-  while (segments.length < SEGMENTS) push(0, 0);
-  segments.length = SEGMENTS;
-  const settle = -y / 24;
-  for (let i = SEGMENTS - 24; i < SEGMENTS; i += 1) {
-    segments[i].y1 += settle * (i - (SEGMENTS - 24));
-    segments[i].y2 += settle * (i - (SEGMENTS - 24) + 1);
+
+  const straight = n => addRoad(n, n, n, 0, 0);
+  const hill = (n, dy) => addRoad(n, n, n, 0, dy);
+  const curve = (n, c, dy) => addRoad(n, n, n, c, dy || 0);
+
+  // Susunan trek: start lurus, campuran tikungan/bukit/esses, finis lurus.
+  straight(9);                       // grid start
+  curve(14, 2, 6);                   // kanan mudah menanjak
+  straight(10);
+  curve(18, -3.5, -4);               // kiri sedang menurun
+  curve(12, 3, 0); curve(12, -3, 0); // S-curve
+  hill(16, 14);                      // punggung bukit
+  curve(17, 5, -8);                  // kanan keras
+  straight(12);
+  curve(18, -5.5, 4);                // hairpin kiri
+  curve(12, 2.5, 0); curve(12, -2.5, 0); curve(12, 2.5, 0); // esses
+  curve(20, 3, -6);                  // kanan panjang
+  straight(14);
+  hill(15, -12);                     // turunan
+  curve(17, -4, 6);                  // kiri sedang
+  curve(14, 4.5, 0);                 // kanan menuju finis
+  straight(20);                      // lurus finis
+
+  // Pad/trim ke tepat TRACK_SEGS lalu tutup ketinggian ke nol (loop mulus).
+  while (segs.length < SS.TRACK_SEGS) addSeg(0, lastY);
+  segs.length = SS.TRACK_SEGS;
+  const drift = segs[segs.length - 1].y2;
+  for (let i = 0; i < segs.length; i++) {
+    const t = i / segs.length;
+    segs[i].y1 -= drift * t;
+    segs[i].y2 -= drift * ((i + 1) / segs.length);
   }
-  return segments;
+  segs[segs.length - 1].y2 = segs[0].y1;
+
+  return finishTrack(segs, rng);
+};
+
+// Dekorasi trek: pohon, rambu chevron di tikungan, lampu, papan iklan.
+function finishTrack(segs, rng) {
+  const boards = ['DRAFT!', 'BOOST ZONE', 'SLIPSTREAM', 'GO GO GO', 'SERENADE GP', 'RAIN LAP 3'];
+  let boardIdx = 0;
+
+  for (let i = 4; i < segs.length; i++) {
+    const s = segs[i];
+    const side = (i % 2 === 0) ? -1 : 1;
+
+    // pohon rapat bergantian sisi
+    if (i % 3 !== 0) {
+      s.sprites.push({ kind: 'tree', offset: side * SS.rngRange(rng, 1.7, 3.4), scale: SS.rngRange(rng, 0.8, 1.5) });
+    }
+    if (i % 5 === 0) {
+      s.sprites.push({ kind: 'tree', offset: -side * SS.rngRange(rng, 2.0, 3.8), scale: SS.rngRange(rng, 0.7, 1.3) });
+    }
+    // lampu trek berkala
+    if (i % 9 === 0) {
+      s.sprites.push({ kind: 'lamp', offset: side * 1.35, scale: 1 });
+    }
+    // chevron pada tikungan keras, di sisi luar
+    if (Math.abs(s.curve) > 3.4 && i % 2 === 0) {
+      s.sprites.push({ kind: 'chevron', offset: (s.curve > 0 ? -1.3 : 1.3), scale: 1, dir: s.curve > 0 ? 1 : -1 });
+    }
+    // papan iklan sesekali
+    if (i % 47 === 20) {
+      s.sprites.push({ kind: 'board', offset: side * 2.2, scale: 1, text: boards[boardIdx++ % boards.length] });
+    }
+  }
+
+  // Gantry finis di segmen 0.
+  segs[0].sprites.push({ kind: 'gantry', offset: 0, scale: 1 });
+
+  return segs;
 }
 
-function dressRoadside(segments, random) {
-  for (let i = 6; i < SEGMENTS; i += 1) {
-    const seg = segments[i];
-    if (i % 7 === 0) {
-      seg.sprites.push({ kind: 'lamp', offset: -1.7, scale: 1 });
-      seg.sprites.push({ kind: 'lamp', offset: 1.7, scale: 1 });
-    }
-    if (random() < 0.55) {
-      const side = random() < 0.5 ? -1 : 1;
-      seg.sprites.push({
-        kind: pick(random, SPRITE_KINDS),
-        offset: side * range(random, 1.9, 3.4),
-        scale: range(random, 0.8, 1.5),
-      });
-    }
-    if (random() < 0.22) {
-      const side = random() < 0.5 ? -1 : 1;
-      seg.sprites.push({
-        kind: pick(random, ['tree', 'pine', 'rock']),
-        offset: side * range(random, 3.6, 5.2),
-        scale: range(random, 1.1, 1.9),
-      });
-    }
-  }
-  // Braking boards before the two corners that punish a late brake.
-  const boards = [196, 204, 212, 620, 628, 636];
-  for (const at of boards) {
-    segments[at % SEGMENTS].sprites.push({ kind: 'sign', offset: 1.55, scale: 1.15 });
-  }
-  // The finish furniture: line on segment 1, gantry over segment 2.
-  segments[GANTRY_SEGMENT].sprites.push({ kind: 'gantry', offset: 0, scale: 1 });
-  segments[0].sprites.push({ kind: 'banner', offset: -2.1, scale: 1.2 });
-  segments[3].sprites.push({ kind: 'banner', offset: 2.1, scale: 1.2 });
-  segments[4].sprites.push({ kind: 'sign', offset: -1.55, scale: 1.1 });
-}
+// Segmen pada posisi z (membungkus lap).
+SS.segAt = function (segs, z) {
+  const n = segs.length;
+  const idx = Math.floor(z / SS.SEG) % n;
+  return segs[idx < 0 ? idx + n : idx];
+};
 
-/** Build the circuit for a seed: segments, length, and the lookups the race and renderer use. */
-export function createTrack(random) {
-  const segments = buildSegments(random);
-  dressRoadside(segments, random);
-  return {
-    segments,
-    trackLength: TRACK_LENGTH,
-    segmentLength: SEG_LEN,
-    /** The segment under a track position z (any real number; wraps). */
-    segmentAt(z) {
-      const wrapped = ((z % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH;
-      return segments[Math.floor(wrapped / SEG_LEN) % SEGMENTS];
-    },
-    /** Curve strength a little ahead of z, for steering feel and the autopilot. */
-    curveAhead(z, aheadSegments = 6) {
-      return this.segmentAt(z + aheadSegments * SEG_LEN).curve;
-    },
-    /** Road height at z, interpolated inside its segment. */
-    heightAt(z) {
-      const seg = this.segmentAt(z);
-      const t = clamp((z - seg.z1) / SEG_LEN, 0, 1);
-      return seg.y1 + (seg.y2 - seg.y1) * t;
-    },
-  };
-}
-
-/** A starting-grid slot: two columns behind the line, player last-but-one row. */
-export function gridSlot(index) {
-  const row = Math.floor(index / 2);
-  const col = index % 2 === 0 ? -0.45 : 0.45;
-  return { offset: col, back: 300 + row * 420 };
-}

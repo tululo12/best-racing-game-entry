@@ -1,317 +1,314 @@
-// The race simulation: the player's car, the slipstream, the laps and the
-// clock, advanced in fixed 1/60 s steps. The signature mechanic is the
-// DRAFT: tuck in behind a rival and the meter charges; at full, Space
-// spends it on a 2.3 s BOOST past flat-out pace. Sit too close and the
-// turbulence shakes the car and slows the charge; touch a rival and the
-// contact cuts your speed; run off the road and the grass scrubs it away.
-// Lap 3 brings rain: less grip for the player, more pace for the rivals.
-//
-// Screens: 'title' (a demo race runs behind the title), 'countdown',
-// 'race', 'results'. Results kinds: 'victory' (P1-3), 'finished' (P4-8),
-// 'timeout' (the 90 s limit). The state object is exposed whole as
-// window.__raceState so playtests and screenshot staging can read it.
+// Simulasi balapan: state machine, fisika pemain, draft/boost, lap, posisi.
+'use strict';
 
-import { CAR, CONTACT, DRAFT, RACE, RAIN, TRACK_LENGTH, kmhOf } from './config.js';
-import { clamp, loopDelta } from './rng.js';
-import { createTrack } from './track.js';
-import { createRivals, placeRivals, positionOf, rivalAhead, stepRivals } from './rivals.js';
-
-export const EVENT_BOOST = 1;
-export const EVENT_OVERTAKE = 2;
-export const EVENT_CONTACT = 4;
-export const EVENT_LAP = 8;
-export const EVENT_FINISH = 16;
-export const EVENT_COUNT = 32;
-
-export function createRace(random) {
-  const track = createTrack(random);
-  const state = {
-    screen: 'title',
-    track,
-    time: 0,
+SS.newGame = function (seed) {
+  const g = {
+    seed: seed,
+    segs: SS.buildTrack(seed),
+    state: 'title',          // title | count | race | results
+    time: 0,                 // waktu simulasi global (untuk animasi)
+    frame: 0,
+    countT: 0,
+    raceTime: 0,
+    player: { z: 0, x: 0, speed: 0, steerVis: 0 },
+    rivals: SS.makeRivals(seed),
+    meter: 0,                // meter DRAFT 0..1
+    boostReady: false,
+    graceT: 0,
+    boostT: 0,               // sisa boost aktif
+    drafting: null,          // rival yang sedang di-draft
+    turbulent: false,
     lap: 1,
-    lapStartTime: 0,
-    lapTimes: [],
-    bestLap: 0,
-    totalDist: 0,
-    position: 8,
-    prevPosition: 8,
+    lapStart: 0,
+    bestLap: Infinity,
     overtakes: 0,
-    draft: 0,
-    drafting: false,
-    turbulence: false,
-    draftGrace: 0,
-    draftPrev: 0,
-    draftRival: null,
-    boost: 0,
-    rain: false,
-    countdownT: 0,
-    countdownShown: 4,
-    popups: [],
-    banner: null,
-    result: null,
-    topSpeedKmh: 0,
+    topKmh: 0,
+    position: 8,
+    popup: null,             // {text, t}
+    banner: null,            // {text, t}
+    raining: false,
     contactCd: 0,
     shake: 0,
-    player: { x: 0, z: 0, speed: 0, steerVis: 0 },
-    rivals: createRivals(random),
-    demo: true,
-    animT: 0,
+    result: null,            // {kind, pos, time, bestLap, overtakes, topKmh}
+    autopilot: true,         // demo di title / mode sim
+    skyOff: 0, hillOff: 0,
+    finished: false
   };
+  SS.placeGrid(g.rivals, 0);
+  return g;
+};
 
-  function reset(toTitle) {
-    // The player starts centred, a row behind the last rival, so the launch
-    // is clean: the field pulls away together instead of a first-second shunt.
-    state.time = 0;
-    state.lap = 1;
-    state.lapStartTime = 0;
-    state.lapTimes = [];
-    state.bestLap = 0;
-    state.totalDist = -2100;
-    state.position = 8;
-    state.prevPosition = 8;
-    state.overtakes = 0;
-    state.draft = 0;
-    state.drafting = false;
-    state.turbulence = false;
-    state.draftGrace = 0;
-    state.draftPrev = 0;
-    state.draftRival = null;
-    state.boost = 0;
-    state.rain = false;
-    state.popups = [];
-    state.banner = null;
-    state.result = null;
-    state.topSpeedKmh = 0;
-    state.contactCd = 0;
-    state.shake = 0;
-    state.player.x = 0;
-    state.player.speed = 0;
-    state.player.z = ((state.totalDist % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH;
-    state.rivals = createRivals(random);
-    state.demo = toTitle;
-    state.screen = toTitle ? 'title' : 'countdown';
-    state.countdownT = RACE.countdownSeconds;
-    state.countdownShown = 4;
+SS.startRace = function (g) {
+  g.state = 'count';
+  g.countT = 3.2;
+  g.raceTime = 0;
+  g.player = { z: 0, x: 0, speed: 0, steerVis: 0 };
+  g.meter = 0; g.boostReady = false; g.boostT = 0; g.graceT = 0;
+  g.lap = 1; g.lapStart = 0; g.bestLap = Infinity;
+  g.overtakes = 0; g.topKmh = 0; g.position = 8;
+  g.popup = null; g.banner = null; g.raining = false;
+  g.contactCd = 0; g.shake = 0; g.result = null; g.finished = false;
+  SS.placeGrid(g.rivals, 0);
+};
+
+function setPopup(g, text) { g.popup = { text: text, t: 1.7 }; }
+function setBanner(g, text, dur) { g.banner = { text: text, t: dur || 3 }; }
+
+// Autopilot: kejar rival terdekat untuk draft, hindari kontak, boost saat siap.
+SS.autopilotInput = function (g) {
+  const p = g.player;
+  const ahead = SS.nearestAhead(g.rivals, p);
+  let steer = 0;
+  if (ahead) {
+    const r = ahead.rival;
+    let targetX = r.x;
+    if (ahead.dz < 1200) targetX = r.x + (p.x >= r.x ? 0.75 : -0.75); // menyalip lebar
+    const diff = targetX - p.x;
+    steer = SS.clamp(diff * 3.0, -1, 1);
+  } else {
+    steer = SS.clamp(-p.x * 1.5, -1, 1);
+  }
+  // jaga agar tidak keluar jalan di tikungan
+  const seg = SS.segAt(g.segs, p.z + SS.PLAYER_Z);
+  steer -= seg.curve * 0.11;
+  // boost hanya bila jalur cukup bersih; bila terlalu dekat, menyingkir dulu
+  let boost = false;
+  if (g.boostReady) {
+    if (!ahead || ahead.dz > 1700 || Math.abs(ahead.rival.x - p.x) > 0.5) boost = true;
+    else steer = SS.clamp(steer + (p.x >= ahead.rival.x ? 0.8 : -0.8), -1, 1);
+  }
+  return { steer: SS.clamp(steer, -1, 1), brake: false, boost: boost };
+};
+
+// Fisika pemain satu tick.
+function stepPlayer(g, dt, ctl) {
+  const p = g.player;
+  const seg = SS.segAt(g.segs, p.z + SS.PLAYER_Z);
+  const grip = g.raining ? SS.RAIN_GRIP : 1;
+  let curMax = g.boostT > 0 ? SS.MAXV * SS.BOOST_MULT : SS.MAXV;
+  if (g.drafting && g.boostT <= 0) curMax *= 1.04; // tarikan slipstream
+  const ratio = p.speed / SS.MAXV;
+
+  // gas otomatis dengan tapering menuju top speed (tidak berlaku di luar jalan)
+  const offroad = Math.abs(p.x) > 1;
+  if (ctl.brake) {
+    p.speed -= SS.BRAKE * dt;
+  } else if (!offroad) {
+    const tow = g.drafting ? 1.18 : 1;
+    p.speed += SS.MAXV * SS.ACCEL * (1 - p.speed / curMax) * dt * (g.boostT > 0 ? 2.4 : tow);
+  }
+  // di luar jalan: seret keras menuju cap
+  if (offroad && p.speed > SS.OFFROAD_CAP) {
+    p.speed -= SS.OFFROAD_DECEL * dt;
+  }
+  p.speed = SS.clamp(p.speed, 0, SS.MAXV * SS.BOOST_MULT * 1.02);
+
+  // kemudi + dorongan sentrifugal tikungan
+  const steerRate = SS.STEER * (0.35 + 0.65 * ratio) * grip;
+  p.x += ctl.steer * steerRate * dt;
+  p.x -= seg.curve * SS.CENTRIFUGAL * ratio * dt * (g.raining ? SS.RAIN_CENTRIFUGAL : 1);
+  p.x = SS.clamp(p.x, -2.2, 2.2);
+  p.steerVis = SS.lerp(p.steerVis, ctl.steer, 0.2);
+
+  p.z += p.speed * dt;
+  g.topKmh = Math.max(g.topKmh, SS.kmh(p.speed));
+
+  // parallax latar mengikuti kurva
+  g.skyOff += seg.curve * ratio * dt * 0.4;
+  g.hillOff += seg.curve * ratio * dt * 1.1;
+}
+
+// Draft, turbulensi, boost, kontak.
+function stepDraft(g, dt, ctl) {
+  const p = g.player;
+  const ahead = SS.nearestAhead(g.rivals, p);
+  g.drafting = null;
+  g.turbulent = false;
+
+  if (ahead && ahead.dz < SS.DRAFT_RANGE && Math.abs(ahead.rival.x - p.x) < SS.DRAFT_DX) {
+    g.drafting = ahead.rival;
+    if (ahead.dz < SS.DRAFT_NEAR) {
+      g.turbulent = true;
+      g.meter += SS.DRAFT_FILL_TURB * dt;
+      g.shake = Math.max(g.shake, 3);
+    } else {
+      g.meter += SS.DRAFT_FILL * dt;
+    }
   }
 
-  function addPopup(text, size, color, seconds = 1.6) {
-    state.popups.push({ text, size, color, ttl: seconds, maxTtl: seconds });
-    if (state.popups.length > 3) state.popups.shift();
+  if (g.boostT > 0) {
+    g.boostT -= dt;
+    g.meter = 1;
+    if (g.boostT <= 0) { g.boostT = 0; g.meter = 0; g.boostReady = false; }
+  } else if (g.meter >= 1) {
+    g.meter = 1;
+    if (!g.boostReady) { g.boostReady = true; g.graceT = SS.BOOST_GRACE; }
+    else {
+      g.graceT -= dt;
+      if (g.graceT <= 0) g.meter -= 0.25 * dt;
+    }
+    if (g.meter < 1) g.boostReady = false;
+  } else if (!g.drafting) {
+    g.meter = Math.max(0, g.meter - SS.DRAFT_DECAY * dt);
+  }
+  g.meter = SS.clamp(g.meter, 0, 1);
+
+  if (ctl.boost && g.boostReady && g.boostT <= 0) {
+    g.boostT = SS.BOOST_TIME;
+    g.boostReady = false;
+    p.speed += 1600; // lonjakan awal boost terasa
+    SS.audioBoost && SS.audioBoost();
   }
 
-  function setBanner(text, size = 62, seconds = 2.4) {
-    state.banner = { text, size, ttl: seconds, maxTtl: seconds };
+  // kontak dengan rival mana pun yang sejajar dekat
+  g.contactCd = Math.max(0, g.contactCd - dt);
+  for (const r of g.rivals) {
+    const dz = r.z - p.z;
+    if (Math.abs(dz) < SS.CONTACT_DZ && Math.abs(r.x - p.x) < SS.CONTACT_DX) {
+      if (g.contactCd <= 0 && p.speed > r.speed) {
+        // grace start: 1,2 dtk pertama hanya dorong samping, tanpa potong
+        if (g.raceTime > 1.2) {
+          p.speed = Math.min(p.speed, r.speed * SS.CONTACT_CUT + 400);
+          setPopup(g, 'CONTACT!');
+          SS.audioThud && SS.audioThud();
+        }
+        p.x += (p.x >= r.x ? 0.12 : -0.12);
+        g.contactCd = 0.8;
+        g.shake = Math.max(g.shake, 6);
+      }
+    }
+  }
+}
+
+// Posisi, overtake, lap, finis.
+function stepProgress(g) {
+  const p = g.player;
+  let pos = 1;
+  for (const r of g.rivals) {
+    const isAhead = r.z > p.z;
+    if (isAhead) pos++;
+    if (r.ahead && !isAhead && g.state === 'race') {
+      g.overtakes++;
+      setPopup(g, 'P' + pos + ' — OVERTAKE!');
+      SS.audioPass && SS.audioPass();
+    }
+    r.ahead = isAhead;
+  }
+  g.position = pos;
+
+  const newLap = Math.floor(p.z / SS.LAP_LEN) + 1;
+  if (newLap > g.lap && g.state === 'race') {
+    const lapTime = g.raceTime - g.lapStart;
+    if (lapTime > 5) g.bestLap = Math.min(g.bestLap, lapTime);
+    g.lapStart = g.raceTime;
+    g.lap = newLap;
+    if (g.lap === SS.LAPS) {
+      g.raining = true;
+      setBanner(g, 'FINAL LAP — RAIN!', 3.2);
+    } else if (g.lap < SS.LAPS) {
+      setBanner(g, 'LAP ' + g.lap, 2);
+    }
   }
 
-  function finishRace(kind) {
-    state.screen = 'results';
-    state.result = {
-      kind,
-      position: state.position,
-      time: state.time,
-      bestLap: state.bestLap,
-      overtakes: state.overtakes,
-      topSpeedKmh: Math.round(state.topSpeedKmh),
+  if (g.state === 'race' && p.z >= SS.LAPS * SS.LAP_LEN && !g.finished) {
+    g.finished = true;
+    const lapTime = g.raceTime - g.lapStart;
+    if (lapTime > 5) g.bestLap = Math.min(g.bestLap, lapTime);
+    g.result = {
+      kind: g.position <= 3 ? 'VICTORY' : 'FINISHED',
+      pos: g.position,
+      time: g.raceTime,
+      bestLap: g.bestLap === Infinity ? lapTime : g.bestLap,
+      overtakes: g.overtakes,
+      topKmh: g.topKmh
     };
+    g.state = 'results';
+    SS.audioFanfare && SS.audioFanfare(g.position <= 3);
+  }
+}
+
+function stepTimeout(g) {
+  if (g.state === 'race' && g.raceTime > SS.TIME_LIMIT && !g.finished) {
+    g.result = {
+      kind: 'OUT OF TIME',
+      pos: g.position,
+      time: g.raceTime,
+      bestLap: g.bestLap === Infinity ? 0 : g.bestLap,
+      overtakes: g.overtakes,
+      topKmh: g.topKmh
+    };
+    g.state = 'results';
+  }
+}
+
+// Langkah simulasi utama (dt tetap 1/60 dari loop).
+SS.step = function (g, dt) {
+  g.time += dt;
+  g.frame++;
+  if (g.popup) { g.popup.t -= dt; if (g.popup.t <= 0) g.popup = null; }
+  if (g.banner) { g.banner.t -= dt; if (g.banner.t <= 0) g.banner = null; }
+  g.shake = Math.max(0, g.shake - dt * 14);
+
+  const press = SS.consumePresses();
+
+  if (g.state === 'title') {
+    // demo hidup di belakang judul
+    const ctl = SS.autopilotInput(g);
+    stepPlayer(g, dt, ctl);
+    for (const r of g.rivals) SS.stepRival(r, dt, g.segs, g.raining, g.player);
+    stepDraft(g, dt, ctl);
+    stepProgress(g);
+    if (press.start) { SS.audioInit && SS.audioInit(); SS.startRace(g); }
+    return;
   }
 
-  function stepPlayer(dt, input) {
-    const p = state.player;
-    const seg = track.segmentAt(p.z);
-    const speedPct = p.speed / CAR.maxSpeed;
-    const grip = state.rain ? RAIN.steerScale : 1;
-    const centrifugalScale = state.rain ? RAIN.centrifugalScale : 1;
-    // Steering and the curve's outward push.
-    const steer = input.steer * CAR.steerRate * grip;
-    p.x += steer * speedPct * dt;
-    p.x -= seg.curve * CAR.centrifugal * centrifugalScale * speedPct * speedPct * dt;
-    p.steerVis += (input.steer - p.steerVis) * Math.min(1, dt * 10);
-    const offroad = Math.abs(p.x) > 1;
-    // Speed: auto-gas toward the pace, brake against it, grass scrubbing.
-    const top = state.boost > 0 ? CAR.maxSpeed * CAR.boostMultiplier : CAR.maxSpeed;
-    if (input.brake) {
-      p.speed -= CAR.brake * dt;
+  if (g.state === 'count') {
+    g.countT -= dt;
+    if (g.countT <= 0) {
+      g.state = 'race';
+      setBanner(g, 'GO!', 1);
+      SS.audioGo && SS.audioGo();
+    }
+    return;
+  }
+
+  if (g.state === 'race') {
+    g.raceTime += dt;
+    let ctl;
+    if (g.autopilot && g.simMode) {
+      ctl = SS.autopilotInput(g);
     } else {
-      const accel = (state.boost > 0 ? CAR.boostAccel : CAR.accel) * (state.rain ? RAIN.accelScale : 1);
-      p.speed += accel * dt * (1 - (p.speed / top) * 0.55);
+      ctl = { steer: SS.steerDir(), brake: SS.input.brake, boost: press.boost };
     }
-    p.speed -= p.speed * CAR.drag * speedPct * dt * 0.12;
-    if (offroad && p.speed > CAR.offroadLimit) p.speed -= CAR.offroadDecel * dt;
-    if (p.speed > top) p.speed = Math.max(top, p.speed - 6000 * dt);
-    p.speed = clamp(p.speed, 0, CAR.maxSpeed * CAR.boostMultiplier);
-    p.x = clamp(p.x, -2.6, 2.6);
-    const dz = p.speed * dt;
-    p.z = ((p.z + dz) % TRACK_LENGTH + TRACK_LENGTH) % TRACK_LENGTH;
-    state.totalDist += dz;
-    state.topSpeedKmh = Math.max(state.topSpeedKmh, kmhOf(p.speed));
-    state.shake = state.turbulence ? 1 : offroad && p.speed > 2000 ? 0.6 : Math.max(0, state.shake - dt * 3);
-    return offroad;
+    stepPlayer(g, dt, ctl);
+    for (const r of g.rivals) SS.stepRival(r, dt, g.segs, g.raining, g.player);
+    stepDraft(g, dt, ctl);
+    stepProgress(g);
+    stepTimeout(g);
+    if (press.restart) SS.startRace(g);
+    return;
   }
 
-  function stepDraft(dt, input, events) {
-    const ahead = rivalAhead(state, DRAFT.range);
-    const p = state.player;
-    // The grace arms the moment the meter becomes full, however it got
-    // there, so a Space press a few frames after the slipstream ends fires.
-    if (state.draft >= 100 && state.draftPrev < 100) state.draftGrace = DRAFT.fullGraceSeconds;
-    state.drafting = false;
-    state.turbulence = false;
-    state.draftRival = null;
-    if (ahead && ahead.gap >= DRAFT.minGap && Math.abs(ahead.rival.offset - p.x) < DRAFT.laneWidth && p.speed > 3000) {
-      state.drafting = true;
-      state.draftRival = ahead.rival;
-      state.turbulence = ahead.gap < DRAFT.turbulenceGap;
-      const fill = DRAFT.fillRate * (state.turbulence ? DRAFT.turbulenceFillScale : 1);
-      state.draft = clamp(state.draft + fill * dt, 0, 100);
-      if (state.draft >= 100) state.draftGrace = DRAFT.fullGraceSeconds;
-    } else if (state.draft >= 100 && state.draftGrace > 0) {
-      // A full meter holds for a beat after the slipstream ends, so the
-      // Space press that arrives a few frames later still fires the boost.
-      state.draftGrace -= dt;
-    } else {
-      state.draft = clamp(state.draft - DRAFT.decayRate * dt, 0, 100);
-    }
-    if (state.boost > 0) state.boost = Math.max(0, state.boost - dt);
-    if (input.boost && state.boost <= 0 && state.draft >= 100) {
-      state.boost = CAR.boostSeconds;
-      state.draft = 0;
-      state.draftGrace = 0;
-      addPopup('BOOST!', 76, '#ff9f43', 1.1);
-      events.value |= EVENT_BOOST;
-    }
-    state.draftPrev = state.draft;
+  if (g.state === 'results') {
+    // mobil meluncur pelan melewati garis
+    g.player.speed = Math.max(0, g.player.speed - 3000 * dt);
+    g.player.z += g.player.speed * dt;
+    for (const r of g.rivals) SS.stepRival(r, dt, g.segs, g.raining, g.player);
+    if (press.restart || press.start) SS.startRace(g);
   }
+};
 
-  function stepContact(dt, events) {
-    state.contactCd = Math.max(0, state.contactCd - dt);
-    if (state.contactCd > 0) return;
-    const p = state.player;
-    for (const rival of state.rivals) {
-      const gap = rival.totalDist - state.totalDist;
-      if (gap > -40 && gap <= CONTACT.gap && Math.abs(rival.offset - p.x) < CONTACT.laneWidth && p.speed > rival.speed + 800) {
-        p.speed = Math.min(p.speed, rival.speed * CONTACT.speedScale);
-        p.x += (p.x < rival.offset ? -1 : 1) * CONTACT.push;
-        state.contactCd = CONTACT.cooldownSeconds;
-        state.shake = 1.4;
-        if (!state.demo) addPopup('CONTACT!', 62, '#ff7b72', 1.2);
-        events.value |= EVENT_CONTACT;
-        return;
-      }
-    }
+// Mode sim: jalankan autopilot secepatnya sampai hasil (untuk verifikasi).
+SS.runSim = function (g) {
+  SS.startRace(g);
+  g.state = 'race';
+  g.simMode = true;
+  const dt = 1 / 60;
+  let guard = 0;
+  while (g.state === 'race' && guard++ < 60 * 130) {
+    SS.step(g, dt);
   }
+  g.simMode = false;
+  return g.result;
+};
 
-  function stepProgress(events) {
-    const lapNow = clamp(Math.floor(state.totalDist / TRACK_LENGTH) + 1, 1, RACE.laps);
-    if (lapNow > state.lap) {
-      const lapTime = state.time - state.lapStartTime;
-      state.lapTimes.push(lapTime);
-      state.bestLap = state.bestLap === 0 ? lapTime : Math.min(state.bestLap, lapTime);
-      state.lapStartTime = state.time;
-      state.lap = lapNow;
-      events.value |= EVENT_LAP;
-      if (state.lap === RACE.laps) {
-        state.rain = true;
-        if (!state.demo) setBanner('FINAL LAP — RAIN!');
-      } else if (!state.demo) {
-        setBanner(`LAP ${state.lap}`, 62, 1.8);
-      }
-    }
-    state.position = positionOf(state);
-    if (!state.demo && state.position < state.prevPosition) {
-      state.overtakes += state.prevPosition - state.position;
-      addPopup(`P${state.position} — OVERTAKE!`, 76, '#7bf1a8');
-      events.value |= EVENT_OVERTAKE;
-    }
-    state.prevPosition = state.position;
-    if (state.demo) {
-      // The attract loop never ends: wrap the demo field to the grid.
-      if (state.totalDist >= RACE.laps * TRACK_LENGTH || state.time > 75) reset(true);
-      return;
-    }
-    if (state.totalDist >= RACE.laps * TRACK_LENGTH) {
-      const lapTime = state.time - state.lapStartTime;
-      state.lapTimes.push(lapTime);
-      state.bestLap = state.bestLap === 0 ? lapTime : Math.min(state.bestLap, lapTime);
-      finishRace(state.position <= 3 ? 'victory' : 'finished');
-      events.value |= EVENT_FINISH;
-    } else if (state.time >= RACE.timeLimit) {
-      finishRace('timeout');
-      events.value |= EVENT_FINISH;
-    }
-  }
-
-  function stepTimers(dt) {
-    for (const popup of state.popups) popup.ttl -= dt;
-    state.popups = state.popups.filter((p) => p.ttl > 0);
-    if (state.banner) {
-      state.banner.ttl -= dt;
-      if (state.banner.ttl <= 0) state.banner = null;
-    }
-  }
-
-  function step(dt, input) {
-    const events = { value: 0 };
-    state.animT += dt;
-    stepTimers(dt);
-    if (state.screen === 'countdown') {
-      state.countdownT -= dt;
-      const shown = Math.ceil(state.countdownT);
-      if (shown !== state.countdownShown && shown >= 0) {
-        state.countdownShown = shown;
-        events.value |= EVENT_COUNT;
-      }
-      if (state.countdownT <= 0) {
-        state.screen = 'race';
-        state.time = 0;
-        state.lapStartTime = 0;
-        state.prevPosition = state.position;
-        setBanner('GO!', 96, 0.9);
-      }
-      return events.value;
-    }
-    if (state.screen === 'results') return events.value;
-    // Title demo and the race share the driving model.
-    const drive = state.demo ? autopilotInput(state) : input;
-    stepPlayer(dt, drive);
-    stepRivals(state, dt, random);
-    stepDraft(dt, drive, events);
-    stepContact(dt, events);
-    if (!state.demo) state.time += dt;
-    else state.time += dt;
-    stepProgress(events);
-    return events.value;
-  }
-
-  reset(true);
-  return { state, step, reset, addPopup, setBanner, finishRace, placeRivals };
-}
-
-/** The demo/autopilot driver: hold the road, chase the slipstream, boost when full. */
-export function autopilotInput(state) {
-  const p = state.player;
-  const track = state.track;
-  const curve = track.curveAhead(p.z, 7);
-  const ahead = rivalAhead(state, 2600);
-  let target = clamp(-curve * 0.16, -0.55, 0.55);
-  if (ahead && ahead.gap < 2200) target = clamp(ahead.rival.offset, -0.7, 0.7);
-  const steer = clamp((target - p.x) * 2.4, -1, 1);
-  const bend = Math.abs(track.curveAhead(p.z, 12));
-  const brake = bend > 2.2 && p.speed > 8200;
-  return { steer, brake, boost: state.draft >= 100 };
-}
-
-/** The gap to the car ahead in seconds of travel, or null when leading. */
-export function gapAheadSeconds(state) {
-  const ahead = rivalAhead(state, Infinity);
-  if (!ahead) return null;
-  const closing = Math.max(400, state.player.speed);
-  return { rival: ahead.rival, gap: ahead.gap, seconds: ahead.gap / closing };
-}
-
-/** Distance to the finish in metres (one world unit is a metre on the HUD). */
-export function metresToFinish(state) {
-  return Math.max(0, Math.round(RACE.laps * TRACK_LENGTH - state.totalDist));
-}
-
-export { loopDelta };

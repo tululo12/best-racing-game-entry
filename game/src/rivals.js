@@ -1,141 +1,73 @@
-// The seven rival cars. Each has a paint, a number, a flat-out pace and a
-// lane it wanders between with the seeded generator. Two habits keep the
-// field close for a whole race (the judge's second criterion): a rival far
-// behind the player finds a little pace, one far ahead eases off, and in
-// the rain of lap 3 every rival finds 4.5% more. Rivals brake for the
-// hairpin and the elbow like the player must: their pace follows the curve
-// ahead, so corners reward the same early braking for everyone.
+// Rival AI: 7 pembalap bernama dengan skill, jalur, dan rubber-band ringan.
+'use strict';
 
-import { CAR, RAIN, RIVALS, TRACK_LENGTH } from './config.js';
-import { clamp, easeInOut, loopDelta, range } from './rng.js';
-import { gridSlot } from './track.js';
+SS.makeRivals = function (seed) {
+  const rng = SS.makeRng(seed * 104729 + 7);
+  return SS.RIVALS.map((def, i) => ({
+    def: def,
+    z: 0,                    // posisi total (unit), diisi saat grid
+    x: 0,                    // lateral -1..1
+    speed: 0,
+    phase: rng() * Math.PI * 2,
+    wobble: SS.rngRange(rng, 0.5, 0.9),
+    ahead: true              // status relatif terhadap pemain (untuk hitung overtake)
+  }));
+};
 
-/** How far a rival's pace bends toward the player before it stops helping. */
-const RUBBER_BAND = 6000;
-const RUBBER_GAIN = 0.05;
-
-/** Build the field on the starting grid, fastest rival at the front. */
-export function createRivals(random) {
-  return RIVALS.map((spec, i) => {
-    const slot = gridSlot(i);
-    const totalDist = -slot.back;
-    return {
-      id: i,
-      num: spec.num,
-      name: spec.name,
-      color: spec.color,
-      dark: spec.dark,
-      baseSpeed: spec.baseSpeed,
-      offset: slot.offset,
-      laneFrom: slot.offset,
-      laneTo: slot.offset,
-      laneT: 1,
-      laneTimer: range(random, 1.5, 4),
-      z: ((totalDist % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH,
-      totalDist,
-      speed: 0,
-      finished: false,
-    };
+// Grid start: rival di depan pemain, terstagger jarak & lateral.
+SS.placeGrid = function (rivals, playerZ) {
+  const lanes = [-0.45, 0.4, -0.2, 0.55, -0.55, 0.15, -0.35];
+  rivals.forEach((r, i) => {
+    r.z = playerZ + 900 + i * 780;
+    r.x = lanes[i % lanes.length];
+    r.speed = 0;
+    r.ahead = true;
   });
-}
+};
 
-/** The pace a curve allows: full speed on a straight, a lift on the hairpin. */
-export function curvePace(curve) {
-  const bend = Math.abs(curve);
-  if (bend < 0.6) return 1;
-  return clamp(1 - (bend - 0.6) * 0.085, 0.72, 1);
-}
+// Kecepatan target rival pada segmen tertentu.
+SS.rivalTargetSpeed = function (r, seg, raining, playerZ) {
+  let v = SS.MAXV * (0.78 + r.def.skill * 0.15);
+  // melambat di tikungan sesuai skill (lebih berat saat hujan)
+  let bend = Math.min(0.38, Math.abs(seg.curve) * 0.05 * (1.15 - r.def.skill * 0.5));
+  if (raining) bend = Math.min(0.45, bend * 1.25);
+  v *= (1 - bend);
+  if (raining) v *= SS.RAIN_RIVAL_BONUS;
+  // rubber-band ringan agar field tetap rapat
+  const gap = r.z - playerZ;
+  if (gap > 11000) v *= 0.97;
+  else if (gap < -11000) v *= 1.015;
+  return v;
+};
 
-/** One rival's target speed this step, rubber-banded to the player's race. */
-function targetSpeed(rival, state) {
-  const track = state.track;
-  const ahead = track.curveAhead(rival.z, 9);
-  let pace = rival.baseSpeed * curvePace(ahead);
-  const gap = rival.totalDist - state.totalDist;
-  pace *= 1 - clamp(gap / RUBBER_BAND, -1, 1) * RUBBER_GAIN;
-  if (state.rain) pace *= RAIN.rivalBoost;
-  return Math.min(pace, CAR.maxSpeed * 1.02);
-}
+// Langkah rival satu tick: kecepatan menuju target, jalur melengkung halus,
+// menghindar tipis dari pemain agar tidak menabrak dari samping.
+SS.stepRival = function (r, dt, segs, raining, player) {
+  const seg = SS.segAt(segs, r.z);
+  const target = SS.rivalTargetSpeed(r, seg, raining, player.z);
+  const rate = target > r.speed ? (r.speed < 4500 ? 3200 : 1500) : 2600;
+  r.speed += SS.clamp(target - r.speed, -rate * dt, rate * dt);
+  r.z += r.speed * dt;
 
-/** Advance every rival one fixed step. */
-export function stepRivals(state, dt, random) {
-  for (const rival of state.rivals) {
-    if (rival.finished) continue;
-    const target = targetSpeed(rival, state);
-    const accel = target > rival.speed ? 3400 : 5200;
-    rival.speed += clamp(target - rival.speed, -accel * dt, accel * dt);
-    rival.speed = Math.max(0, rival.speed);
-    const dz = rival.speed * dt;
-    rival.totalDist += dz;
-    rival.z = ((rival.totalDist % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH;
-    if (rival.totalDist >= 3 * TRACK_LENGTH) rival.finished = true;
-    // Lane wander: pick a new lane every few seconds, ease across to it,
-    // and keep a respectful distance from the car directly ahead. A rival
-    // with the player close behind holds its lane instead of swerving
-    // across the slipstream, so drafting and contact stay readable.
-    const playerGap = rival.totalDist - state.totalDist;
-    if (playerGap > 0 && playerGap < 1200) {
-      rival.laneFrom = rival.offset;
-      rival.laneTo = rival.offset;
-      rival.laneT = 1;
-      rival.laneTimer = Math.max(rival.laneTimer, 1);
-    }
-    rival.laneTimer -= dt;
-    if (rival.laneTimer <= 0) {
-      rival.laneFrom = rival.offset;
-      rival.laneTo = range(random, -0.72, 0.72);
-      rival.laneT = 0;
-      rival.laneTimer = range(random, 2, 5);
-    }
-    if (rival.laneT < 1) {
-      rival.laneT = Math.min(1, rival.laneT + dt / 1.6);
-      rival.offset = rival.laneFrom + (rival.laneTo - rival.laneFrom) * easeInOut(rival.laneT);
-    }
-    for (const other of state.rivals) {
-      if (other === rival) continue;
-      const gap = loopDelta(rival.totalDist, other.totalDist, TRACK_LENGTH * 4);
-      if (gap > 0 && gap < 500 && Math.abs(other.offset - rival.offset) < 0.4) {
-        rival.offset += (rival.offset < other.offset ? -1 : 1) * dt * 0.5;
-        rival.offset = clamp(rival.offset, -0.85, 0.85);
-      }
-    }
+  // jalur: sinus lambat + condong ke dalam tikungan
+  let wantX = Math.sin(r.z * 0.00012 * r.wobble + r.phase) * 0.55;
+  wantX += SS.clamp(seg.curve * 0.06, -0.3, 0.3);
+  // hindari pemain bila sangat dekat sejajar
+  const dz = r.z - player.z;
+  if (Math.abs(dz) < 500 && Math.abs(r.x - player.x) < 0.5) {
+    wantX += (r.x >= player.x ? 0.35 : -0.35);
   }
-}
+  r.x += SS.clamp(wantX - r.x, -0.8 * dt, 0.8 * dt);
+  r.x = SS.clamp(r.x, -0.85, 0.85);
+};
 
-/** The rival directly ahead of the player within `range`, nearest first, or null. */
-export function rivalAhead(state, maxGap) {
-  let best = null;
-  let bestGap = Infinity;
-  for (const rival of state.rivals) {
-    const gap = rival.totalDist - state.totalDist;
-    if (gap > 0 && gap <= maxGap && gap < bestGap) {
-      best = rival;
-      bestGap = gap;
-    }
+// Rival terdekat di depan pemain (untuk draft & GAP), atau null.
+SS.nearestAhead = function (rivals, player) {
+  let best = null, bestDz = Infinity;
+  for (const r of rivals) {
+    const dz = r.z - player.z;
+    if (dz > 0 && dz < bestDz) { best = r; bestDz = dz; }
   }
-  return best ? { rival: best, gap: bestGap } : null;
-}
+  return best ? { rival: best, dz: bestDz } : null;
+};
 
-/** The player's position, 1..8: one plus the rivals further round the race. */
-export function positionOf(state) {
-  let pos = 1;
-  for (const rival of state.rivals) {
-    if (rival.totalDist > state.totalDist) pos += 1;
-  }
-  return pos;
-}
-
-/** Park the field for a staged scene: rivals at given gaps from the player. */
-export function placeRivals(state, placements) {
-  state.rivals.forEach((rival, i) => {
-    const p = placements[i] ?? { gap: -3000 - i * 900, offset: 0 };
-    rival.totalDist = state.totalDist + p.gap;
-    rival.z = ((rival.totalDist % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH;
-    rival.offset = p.offset;
-    rival.laneFrom = p.offset;
-    rival.laneTo = p.offset;
-    rival.laneT = 1;
-    if (p.speed !== undefined) rival.speed = p.speed;
-    rival.finished = false;
-  });
-}

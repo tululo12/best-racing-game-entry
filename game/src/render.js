@@ -1,555 +1,470 @@
-// The renderer: a pseudo-3D road drawn segment by segment on a 1280x720
-// canvas. The sky answers the race — bright day, warm violet under boost,
-// grey under rain — hills slide with the curve, and the road itself carries
-// the story: red-white kerbs, a chequered finish line under a gantry,
-// dashed slipstream ribbons flowing from a rival to the player while the
-// draft charges, spray and 280 rain streaks on the wet final lap, boost
-// flames and speed lines when the meter is spent. Cars are vector-drawn
-// silhouettes told apart by paint, spoiler and number.
-//
-// All animation phases read state.animT (advanced by the fixed-step loop),
-// never the wall clock, so a staged screenshot scene paints the same frame
-// on every capture.
+// Render pseudo-3D: langit, jalan segmen, sprite, mobil, ribbon, hujan.
+'use strict';
 
-import { CAMERA_DEPTH, CAMERA_HEIGHT, DRAW_SEGMENTS, PALETTE, PLAYER_PAINT, ROAD_WIDTH, SEG_LEN, TRACK_LENGTH, VIEW } from './config.js';
-import { clamp, lerp } from './rng.js';
-import { FINISH_SEGMENT } from './track.js';
-import { drawHud } from './hud.js';
+function project(p, camX, camY, camZ) {
+  const cz = p.z - camZ;
+  p.scale = SS.CAM_DEPTH / Math.max(1, cz);
+  p.sx = Math.round(SS.W / 2 + p.scale * (p.x - camX) * SS.W / 2);
+  p.sy = Math.round(SS.H / 2 - p.scale * (p.y - camY) * SS.H / 2);
+  p.sw = Math.round(p.scale * SS.ROAD_W * SS.W / 2);
+  p.cz = cz;
+  return p;
+}
 
-const W = VIEW.width;
-const H = VIEW.height;
-const PLAYER_Z = CAMERA_HEIGHT * CAMERA_DEPTH;
+function poly(ctx, x1, y1, x2, y2, x3, y3, x4, y4, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.lineTo(x4, y4);
+  ctx.closePath(); ctx.fill();
+}
 
-export function createRenderer(canvas) {
-  const ctx = canvas.getContext('2d');
-  canvas.width = W;
-  canvas.height = H;
+SS.text = function (ctx, str, x, y, size, align, color) {
+  ctx.font = '800 ' + size + 'px Arial, Helvetica, sans-serif';
+  ctx.textAlign = align || 'left';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = Math.max(2, size / 9);
+  ctx.strokeStyle = 'rgba(10,25,40,0.85)';
+  ctx.strokeText(str, x, y);
+  ctx.fillStyle = color || '#ffffff';
+  ctx.fillText(str, x, y);
+};
 
-  function project(x, y, z, camX, camY, camZ) {
-    const dz = Math.max(1, z - camZ);
-    const scale = CAMERA_DEPTH / dz;
-    return {
-      scale,
-      x: W / 2 + (scale * (x - camX) * W) / 2,
-      y: H / 2 - (scale * (y - camY) * H) / 2,
-      w: (scale * ROAD_WIDTH * W) / 2,
-    };
-  }
+// Langit bergradasi + matahari + awan + dua lapis pegunungan parallax.
+function drawSky(ctx, g) {
+  const pal = g.raining ? SS.SKY.storm : (g.boostT > 0 ? SS.SKY.boost : SS.SKY.day);
+  const grad = ctx.createLinearGradient(0, 0, 0, SS.H * 0.62);
+  grad.addColorStop(0, pal.top);
+  grad.addColorStop(0.55, pal.mid);
+  grad.addColorStop(1, pal.bot);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, SS.W, SS.H);
 
-  function polygon(x1, y1, x2, y2, x3, y3, x4, y4, color) {
-    ctx.fillStyle = color;
+  // matahari
+  ctx.fillStyle = pal.sun;
+  ctx.beginPath();
+  ctx.arc(SS.W * 0.78, 92, 42, 0, Math.PI * 2);
+  ctx.fill();
+
+  // awan (parallax lambat)
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  const cloudOff = (g.skyOff * 6) % (SS.W + 400);
+  for (let i = 0; i < 5; i++) {
+    const cx = ((i * 340 + 120 - cloudOff) % (SS.W + 400) + SS.W + 400) % (SS.W + 400) - 200;
+    const cy = 56 + (i % 3) * 34;
     ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.lineTo(x3, y3);
-    ctx.lineTo(x4, y4);
-    ctx.closePath();
+    ctx.ellipse(cx, cy, 74, 20, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 44, cy + 6, 52, 15, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  function drawSky(state, curveShift) {
-    const boost = state.boost > 0;
-    const grad = ctx.createLinearGradient(0, 0, 0, H * 0.62);
-    if (state.rain) {
-      grad.addColorStop(0, PALETTE.skyTopRain);
-      grad.addColorStop(1, PALETTE.skyBottomRain);
-    } else if (boost) {
-      grad.addColorStop(0, PALETTE.skyTopBoost);
-      grad.addColorStop(1, PALETTE.skyBottomBoost);
-    } else {
-      grad.addColorStop(0, PALETTE.skyTopDay);
-      grad.addColorStop(1, PALETTE.skyBottomDay);
-    }
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, H);
-    // Sun (or a pale disc behind cloud in the rain), drifting with the curve.
-    const sunX = W * 0.7 - curveShift * 30;
-    ctx.fillStyle = state.rain ? 'rgba(230,238,246,0.5)' : PALETTE.sunDay;
-    ctx.beginPath();
-    ctx.arc(sunX, 108, state.rain ? 34 : 46, 0, Math.PI * 2);
-    ctx.fill();
-    // Cloud bands, two layers at different parallax.
-    ctx.fillStyle = state.rain ? 'rgba(52,64,80,0.5)' : 'rgba(255,255,255,0.55)';
-    for (let i = 0; i < 7; i += 1) {
-      const cx = ((i * 230 + 90 - curveShift * (14 + i * 3)) % (W + 260) + W + 260) % (W + 260) - 130;
-      const cy = 52 + (i % 3) * 30;
-      const cw = 58 + (i % 4) * 16;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, cw, 11 + (i % 3) * 3, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Hills: far ridge then near ridge, both sliding against the curve.
-    ridge(H * 0.52, 46, curveShift * 60, state.rain ? '#46604e' : PALETTE.hillFar);
-    ridge(H * 0.56, 30, curveShift * 110, state.rain ? '#38503f' : PALETTE.hillNear);
-  }
-
-  function ridge(baseY, amp, shift, color) {
+  // pegunungan dua lapis
+  const ridge = (baseY, amp, off, color, freq) => {
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.moveTo(0, baseY);
-    for (let x = 0; x <= W; x += 32) {
-      const y = baseY - amp * (0.55 + 0.45 * Math.sin((x + shift) * 0.006)) - amp * 0.3 * Math.sin((x + shift) * 0.017);
+    for (let x = 0; x <= SS.W; x += 32) {
+      const y = baseY - (Math.sin((x + off) * freq) * 0.5 + 0.5) * amp - Math.sin((x + off) * freq * 2.7) * amp * 0.3;
       ctx.lineTo(x, y);
     }
-    ctx.lineTo(W, H);
-    ctx.lineTo(0, H);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  function drawFinishLine(p1, p2) {
-    // Eight-by-two chequers across the road, projected like the road itself.
-    const rows = 2;
-    const cols = 8;
-    for (let r = 0; r < rows; r += 1) {
-      const yA = lerp(p1.y, p2.y, r / rows);
-      const yB = lerp(p1.y, p2.y, (r + 1) / rows);
-      const wA = lerp(p1.w, p2.w, r / rows);
-      const wB = lerp(p1.w, p2.w, (r + 1) / rows);
-      const xA = lerp(p1.x, p2.x, r / rows);
-      const xB = lerp(p1.x, p2.x, (r + 1) / rows);
-      for (let c = 0; c < cols; c += 1) {
-        const t0 = c / cols;
-        const t1 = (c + 1) / cols;
-        polygon(
-          xA - wA + 2 * wA * t0, yA, xA - wA + 2 * wA * t1, yA,
-          xB - wB + 2 * wB * t1, yB, xB - wB + 2 * wB * t0, yB,
-          (r + c) % 2 === 0 ? '#f4f6f8' : '#14181f',
-        );
-      }
-    }
-  }
-
-  function drawGantry(p) {
-    // Two pillars and a chequered banner over the road at the line, with the
-    // race name on a dark strip under the chequers, sized to fit the span.
-    const w = p.w * 2;
-    const h = w * 0.36;
-    const x = p.x - p.w;
-    const y = p.y - h;
-    const pillarW = Math.max(3, w * 0.045);
-    ctx.fillStyle = '#2b3442';
-    ctx.fillRect(x - pillarW * 0.4, y, pillarW, h);
-    ctx.fillRect(x + w - pillarW * 0.6, y, pillarW, h);
-    const bannerH = Math.min(h * 0.42, 175);
-    const cols = 14;
-    const rows = 2;
-    for (let r = 0; r < rows; r += 1) {
-      for (let c = 0; c < cols; c += 1) {
-        ctx.fillStyle = (r + c) % 2 === 0 ? '#f4f6f8' : '#14181f';
-        ctx.fillRect(x + (w * c) / cols, y + (bannerH * r) / rows, w / cols + 1, bannerH / rows + 1);
-      }
-    }
-    const stripH = bannerH * 0.45;
-    ctx.fillStyle = '#24344d';
-    ctx.fillRect(x, y + bannerH, w, stripH);
-    ctx.fillStyle = '#ffd166';
-    ctx.fillRect(x, y + bannerH + stripH, w, Math.max(2, h * 0.03));
-    if (w > 200 && w < 950) {
-      // The name reads on approach; overhead at the line the chequers alone
-      // frame the results instead of lettering behind them.
-      ctx.fillStyle = '#f4f6f8';
-      ctx.font = `800 ${Math.round(Math.min(stripH * 0.66, w / 17))}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('SLIPSTREAM SERENADE', p.x, y + bannerH + stripH / 2 + 1);
-    }
-  }
-
-  function drawSprite(sprite, p, state) {
-    const w = p.w * 2;
-    const scale = p.scale;
-    const baseX = p.x + sprite.offset * p.w;
-    const baseY = p.y;
-    const unit = Math.max(2, w * 0.16 * (sprite.scale ?? 1));
-    ctx.save();
-    switch (sprite.kind) {
-      case 'gantry':
-        drawGantry(p);
-        break;
-      case 'tree':
-      case 'pine': {
-        ctx.fillStyle = '#5a4030';
-        ctx.fillRect(baseX - unit * 0.07, baseY - unit * 0.5, unit * 0.14, unit * 0.5);
-        ctx.fillStyle = sprite.kind === 'pine' ? '#2e6b46' : '#3d8a52';
-        if (sprite.kind === 'pine') {
-          ctx.beginPath();
-          ctx.moveTo(baseX, baseY - unit * 1.7);
-          ctx.lineTo(baseX - unit * 0.42, baseY - unit * 0.4);
-          ctx.lineTo(baseX + unit * 0.42, baseY - unit * 0.4);
-          ctx.closePath();
-          ctx.fill();
-        } else {
-          ctx.beginPath();
-          ctx.arc(baseX, baseY - unit * 0.95, unit * 0.5, 0, Math.PI * 2);
-          ctx.arc(baseX - unit * 0.34, baseY - unit * 0.7, unit * 0.34, 0, Math.PI * 2);
-          ctx.arc(baseX + unit * 0.34, baseY - unit * 0.7, unit * 0.34, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        break;
-      }
-      case 'lamp': {
-        ctx.fillStyle = '#39424f';
-        ctx.fillRect(baseX - unit * 0.035, baseY - unit * 1.5, unit * 0.07, unit * 1.5);
-        ctx.fillStyle = state.rain ? '#ffe9a8' : '#d7dee8';
-        ctx.beginPath();
-        ctx.arc(baseX, baseY - unit * 1.55, unit * 0.11, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-      }
-      case 'rock': {
-        ctx.fillStyle = '#7c8794';
-        ctx.beginPath();
-        ctx.moveTo(baseX - unit * 0.4, baseY);
-        ctx.lineTo(baseX - unit * 0.18, baseY - unit * 0.34);
-        ctx.lineTo(baseX + unit * 0.16, baseY - unit * 0.42);
-        ctx.lineTo(baseX + unit * 0.4, baseY);
-        ctx.closePath();
-        ctx.fill();
-        break;
-      }
-      case 'sign': {
-        ctx.fillStyle = '#39424f';
-        ctx.fillRect(baseX - unit * 0.04, baseY - unit * 0.85, unit * 0.08, unit * 0.85);
-        ctx.fillStyle = '#ffd166';
-        ctx.fillRect(baseX - unit * 0.34, baseY - unit * 1.3, unit * 0.68, unit * 0.48);
-        ctx.strokeStyle = '#14181f';
-        ctx.lineWidth = Math.max(1, unit * 0.03);
-        ctx.strokeRect(baseX - unit * 0.34, baseY - unit * 1.3, unit * 0.68, unit * 0.48);
-        if (unit > 26) {
-          ctx.fillStyle = '#14181f';
-          ctx.font = `800 ${Math.round(unit * 0.3)}px system-ui, sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('▼▼▼', baseX, baseY - unit * 1.05);
-        }
-        break;
-      }
-      case 'banner': {
-        ctx.fillStyle = '#39424f';
-        ctx.fillRect(baseX - unit * 0.04, baseY - unit * 1.6, unit * 0.08, unit * 1.6);
-        ctx.fillStyle = '#2f80ed';
-        ctx.fillRect(baseX - unit * 0.5, baseY - unit * 1.65, unit, unit * 0.42);
-        if (unit > 30) {
-          ctx.fillStyle = '#ffffff';
-          ctx.font = `800 ${Math.round(unit * 0.24)}px system-ui, sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('DRAFT!', baseX, baseY - unit * 1.43);
-        }
-        break;
-      }
-      default:
-        break;
-    }
-    ctx.restore();
-    void scale;
-  }
-
-  function drawCarShape(cx, baseY, w, paint, opts = {}) {
-    // A rear-view racer silhouette: wide body, cabin, spoiler, wheels, lights.
-    const h = w * 0.46;
-    const lean = opts.lean ?? 0;
-    ctx.save();
-    ctx.translate(cx, baseY);
-    ctx.rotate(lean * 0.02);
-    // Shadow.
-    ctx.fillStyle = 'rgba(10,14,20,0.35)';
-    ctx.beginPath();
-    ctx.ellipse(0, -h * 0.02, w * 0.52, h * 0.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Wheels.
-    ctx.fillStyle = '#14181f';
-    const wheelW = w * 0.13;
-    const wheelH = h * 0.34;
-    ctx.fillRect(-w * 0.5, -wheelH, wheelW, wheelH);
-    ctx.fillRect(w * 0.5 - wheelW, -wheelH, wheelW, wheelH);
-    // Body.
-    ctx.fillStyle = paint.color;
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.48, -h * 0.12);
-    ctx.lineTo(-w * 0.44, -h * 0.52);
-    ctx.lineTo(-w * 0.3, -h * 0.62);
-    ctx.lineTo(w * 0.3, -h * 0.62);
-    ctx.lineTo(w * 0.44, -h * 0.52);
-    ctx.lineTo(w * 0.48, -h * 0.12);
-    ctx.closePath();
-    ctx.fill();
-    // Cabin glass.
-    ctx.fillStyle = '#17202e';
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.26, -h * 0.6);
-    ctx.lineTo(-w * 0.19, -h * 0.88);
-    ctx.lineTo(w * 0.19, -h * 0.88);
-    ctx.lineTo(w * 0.26, -h * 0.6);
-    ctx.closePath();
-    ctx.fill();
-    // Roof stripe and spoiler.
-    ctx.fillStyle = paint.dark;
-    ctx.fillRect(-w * 0.07, -h * 0.9, w * 0.14, h * 0.3);
-    ctx.fillRect(-w * 0.5, -h * 1.02, w, h * 0.09);
-    ctx.fillRect(-w * 0.42, -h * 0.93, w * 0.07, h * 0.16);
-    ctx.fillRect(w * 0.35, -h * 0.93, w * 0.07, h * 0.16);
-    // Rear lights and number plate.
-    ctx.fillStyle = opts.braking ? '#ff5b4d' : '#c0392b';
-    ctx.fillRect(-w * 0.44, -h * 0.44, w * 0.2, h * 0.1);
-    ctx.fillRect(w * 0.24, -h * 0.44, w * 0.2, h * 0.1);
-    if (w > 46) {
-      ctx.fillStyle = '#f4f6f8';
-      ctx.fillRect(-w * 0.11, -h * 0.46, w * 0.22, h * 0.2);
-      ctx.fillStyle = '#14181f';
-      ctx.font = `800 ${Math.round(h * 0.17)}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(opts.num ?? ''), 0, -h * 0.35);
-    }
-    // Exhausts, and boost flames when lit.
-    ctx.fillStyle = '#2b3442';
-    ctx.fillRect(-w * 0.2, -h * 0.12, w * 0.09, h * 0.07);
-    ctx.fillRect(w * 0.11, -h * 0.12, w * 0.09, h * 0.07);
-    if (opts.flames) {
-      const flick = 0.85 + 0.3 * Math.sin((opts.animT ?? 0) * 40);
-      for (const fx of [-w * 0.155, w * 0.155]) {
-        const len = h * 0.58 * flick;
-        const grad = ctx.createLinearGradient(fx, -h * 0.08, fx, -h * 0.08 + len);
-        grad.addColorStop(0, '#ffe9a8');
-        grad.addColorStop(0.45, '#ff9f43');
-        grad.addColorStop(1, 'rgba(255,90,40,0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.moveTo(fx - w * 0.045, -h * 0.08);
-        ctx.lineTo(fx, -h * 0.08 + len);
-        ctx.lineTo(fx + w * 0.045, -h * 0.08);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-  }
-
-  function drawSpray(cx, baseY, w, animT, strength) {
-    // Two-layer rooster tail behind a car in the rain.
-    ctx.save();
-    for (const [alpha, spread, lift] of [[0.55, 0.7, 0.55], [0.38, 0.95, 0.8]]) {
-      ctx.fillStyle = `rgba(226,238,248,${alpha * strength})`;
-      for (let i = 0; i < 11; i += 1) {
-        const t = i / 10;
-        const wob = Math.sin(animT * 9 + i * 1.7) * w * 0.035;
-        const x = cx + (t - 0.5) * w * spread + wob;
-        const y = baseY - w * 0.05 - Math.sin(t * Math.PI) * w * 0.2 * lift;
-        ctx.beginPath();
-        ctx.ellipse(x, y, w * (0.07 + t * 0.06), w * 0.05, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-  }
-
-  function drawSlipstream(state, rivalScreen, playerScreen) {
-    // A translucent wind wedge plus dashed ribbons flowing from the rival's
-    // tail to the player's nose, wide enough to read at contact-sheet scale.
-    if (!rivalScreen) return;
-    const t = state.animT;
-    ctx.save();
-    const rx = rivalScreen.x;
-    const ry = rivalScreen.y - rivalScreen.w * 0.1;
-    const px = playerScreen.x;
-    const py = playerScreen.y - playerScreen.w * 0.32;
-    ctx.fillStyle = 'rgba(120,225,250,0.20)';
-    ctx.beginPath();
-    ctx.moveTo(rx - rivalScreen.w * 0.3, ry);
-    ctx.lineTo(rx + rivalScreen.w * 0.3, ry);
-    ctx.lineTo(px + playerScreen.w * 0.2, py);
-    ctx.lineTo(px - playerScreen.w * 0.2, py);
-    ctx.closePath();
-    ctx.fill();
-    for (let band = -1; band <= 1; band += 1) {
-      const x1 = rx + band * rivalScreen.w * 0.22;
-      const x2 = px + band * playerScreen.w * 0.18;
-      ctx.strokeStyle = band === 0 ? 'rgba(165,245,255,0.95)' : 'rgba(120,225,250,0.65)';
-      ctx.lineWidth = Math.max(3, playerScreen.w * 0.028);
-      ctx.setLineDash([18, 12]);
-      ctx.lineDashOffset = -t * 280;
-      ctx.beginPath();
-      ctx.moveTo(x1, ry);
-      ctx.quadraticCurveTo((x1 + x2) / 2, (ry + py) / 2 - 12, x2, py);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  function drawRain(state) {
-    // 280 seeded streaks: position from a fixed hash, fall phase from animT,
-    // so staged frames repeat exactly while live rain still moves.
-    ctx.save();
-    ctx.strokeStyle = 'rgba(210,228,245,0.8)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    const t = state.animT;
-    for (let i = 0; i < 280; i += 1) {
-      const hx = ((i * 2654435761) >>> 0) / 4294967296;
-      const hy = ((i * 2246822519 + 3266489917) >>> 0) / 4294967296;
-      const speed = 620 + (i % 5) * 90;
-      const x = hx * (W + 120) - 60 + ((t * 130) % 140);
-      const y = ((hy * H + t * speed) % (H + 60)) - 30;
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - 7, y + 34);
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function drawSpeedLines(state) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 3;
-    const t = state.animT;
-    for (let i = 0; i < 26; i += 1) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const y = ((i * 97 + t * 900) % H + H) % H;
-      const x = side < 0 ? 18 + (i % 4) * 26 : W - 18 - (i % 4) * 26;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - side * 46, y + 6);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  function drawWorld(state) {
-    const track = state.track;
-    const player = state.player;
-    const baseSeg = track.segmentAt(player.z);
-    const basePct = ((player.z % SEG_LEN) + SEG_LEN) % SEG_LEN / SEG_LEN;
-    const playerSeg = track.segmentAt(player.z + PLAYER_Z);
-    const playerPct = (((player.z + PLAYER_Z) % SEG_LEN) + SEG_LEN) % SEG_LEN / SEG_LEN;
-    const playerY = lerp(playerSeg.y1, playerSeg.y2, playerPct);
-    const maxY = H;
-    let x = 0;
-    let dx = -(baseSeg.curve * basePct);
-    let curveShift = 0;
-    const shakeX = state.shake > 0 ? Math.sin(state.animT * 55) * 4 * state.shake : 0;
-    const camX = player.x * ROAD_WIDTH + shakeX * 8;
-    const camY = CAMERA_HEIGHT + playerY;
-    const camZ = player.z - PLAYER_Z;
-
-    // Project the visible segments near to far, remembering screen places.
-    // A segment is visible when its far edge rises above the crest line the
-    // nearer road has reached (screen y grows downward, so p1.y > p2.y).
-    const placed = [];
-    let crest = maxY;
-    for (let n = 0; n < DRAW_SEGMENTS; n += 1) {
-      const seg = track.segments[(baseSeg.index + n) % track.segments.length];
-      const looped = seg.index < baseSeg.index;
-      const zOff = looped ? TRACK_LENGTH : 0;
-      const p1 = project(0, seg.y1, seg.z1 + zOff, camX - x, camY, camZ);
-      const p2 = project(0, seg.y2, seg.z2 + zOff, camX - x - dx, camY, camZ);
-      x += dx;
-      dx += seg.curve;
-      curveShift += seg.curve;
-      seg._p1 = p1;
-      seg._p2 = p2;
-      seg._clip = crest;
-      if (p1.y <= p2.y || p2.y >= crest) {
-        seg._skip = true;
-      } else {
-        seg._skip = false;
-        placed.push(seg);
-        crest = p2.y;
-      }
-    }
-    drawSky(state, curveShift / DRAW_SEGMENTS);
-    // Paint far to near so nearer road covers farther sprites.
-    const rivalScreens = new Map();
-    for (let n = placed.length - 1; n >= 0; n -= 1) {
-      const seg = placed[n];
-      const p1 = seg._p1;
-      const p2 = seg._p2;
-      const rain = state.rain;
-      const grass = seg.colour === 0 ? (rain ? PALETTE.grassRainLight : PALETTE.grassLight) : (rain ? PALETTE.grassRainDark : PALETTE.grassDark);
-      ctx.fillStyle = grass;
-      ctx.fillRect(0, p2.y, W, p1.y - p2.y);
-      const kerbW1 = p1.w * 0.16;
-      const kerbW2 = p2.w * 0.16;
-      const kerb = seg.colour === 0 ? PALETTE.kerbRed : PALETTE.kerbWhite;
-      polygon(p1.x - p1.w - kerbW1, p1.y, p1.x - p1.w, p1.y, p2.x - p2.w, p2.y, p2.x - p2.w - kerbW2, p2.y, kerb);
-      polygon(p1.x + p1.w + kerbW1, p1.y, p1.x + p1.w, p1.y, p2.x + p2.w, p2.y, p2.x + p2.w + kerbW2, p2.y, kerb);
-      const road = seg.colour === 0 ? (rain ? PALETTE.roadRainLight : PALETTE.roadLight) : (rain ? PALETTE.roadRainDark : PALETTE.roadDark);
-      polygon(p1.x - p1.w, p1.y, p1.x + p1.w, p1.y, p2.x + p2.w, p2.y, p2.x - p2.w, p2.y, road);
-      if (rain) {
-        // Wet sheen down the middle of the road.
-        polygon(p1.x - p1.w * 0.45, p1.y, p1.x + p1.w * 0.45, p1.y, p2.x + p2.w * 0.45, p2.y, p2.x - p2.w * 0.45, p2.y, 'rgba(210,228,245,0.16)');
-      }
-      if (seg.colour === 0) {
-        const laneW1 = p1.w * 0.03;
-        const laneW2 = p2.w * 0.03;
-        for (const laneX of [-0.34, 0.34]) {
-          polygon(
-            p1.x + laneX * p1.w - laneW1, p1.y, p1.x + laneX * p1.w + laneW1, p1.y,
-            p2.x + laneX * p2.w + laneW2, p2.y, p2.x + laneX * p2.w - laneW2, p2.y,
-            PALETTE.lane,
-          );
-        }
-      }
-      if (seg.index === FINISH_SEGMENT) drawFinishLine(p1, p2);
-    }
-    // Sprites and rivals, far to near, clipped by the hill crest in front.
-    for (let n = placed.length - 1; n >= 0; n -= 1) {
-      const seg = placed[n];
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, W, seg._clip);
-      ctx.clip();
-      for (const sprite of seg.sprites) drawSprite(sprite, seg._p1, state);
-      for (const rival of state.rivals) {
-        const rSeg = track.segmentAt(rival.z);
-        if (rSeg !== seg) continue;
-        const pct = (((rival.z % SEG_LEN) + SEG_LEN) % SEG_LEN) / SEG_LEN;
-        const p = {
-          scale: lerp(seg._p1.scale, seg._p2.scale, pct),
-          x: lerp(seg._p1.x, seg._p2.x, pct) + rival.offset * lerp(seg._p1.w, seg._p2.w, pct),
-          y: lerp(seg._p1.y, seg._p2.y, pct),
-          w: lerp(seg._p1.w, seg._p2.w, pct),
-        };
-        const carW = clamp(p.w * 0.38, 4, 560);
-        if (state.rain) drawSpray(p.x, p.y, carW, state.animT + rival.id, 1);
-        drawCarShape(p.x, p.y, carW, rival, { num: rival.num, braking: rival.speed < 9000, animT: state.animT });
-        rivalScreens.set(rival.id, { x: p.x, y: p.y, w: carW });
-      }
-      ctx.restore();
-    }
-    return rivalScreens;
-  }
-
-  function drawPlayer(state, rivalScreens) {
-    const p = state.player;
-    const speedPct = p.speed / 12000;
-    const bounce = Math.sin(state.animT * 18) * 2.2 * speedPct + (state.shake > 0 ? Math.sin(state.animT * 47) * 3 * state.shake : 0);
-    const carW = 348;
-    const cx = W / 2 + p.steerVis * 26;
-    const baseY = H - 26 + bounce;
-    const screen = { x: cx, y: baseY, w: carW };
-    if (state.drafting && state.draftRival) {
-      drawSlipstream(state, rivalScreens.get(state.draftRival.id), screen);
-    }
-    if (state.rain) drawSpray(cx, baseY, carW, state.animT, 1.1);
-    drawCarShape(cx, baseY, carW, PLAYER_PAINT, {
-      num: 1,
-      lean: p.steerVis,
-      flames: state.boost > 0,
-      animT: state.animT,
-      braking: false,
-    });
-    if (state.boost > 0) drawSpeedLines(state);
-    if (state.rain) drawRain(state);
-  }
-
-  return {
-    /** Paint one frame: world, player, then the HUD for the current screen. */
-    draw(state, best) {
-      const rivalScreens = drawWorld(state);
-      drawPlayer(state, rivalScreens);
-      drawHud(ctx, state, best);
-    },
+    ctx.lineTo(SS.W, baseY);
+    ctx.closePath(); ctx.fill();
   };
+  ridge(SS.H * 0.58, 74, g.hillOff * 14, pal.hill1, 0.004);
+  ridge(SS.H * 0.62, 48, g.hillOff * 26, pal.hill2, 0.006);
 }
+
+// Satu segmen jalan: rumput, rumble, aspal, garis tepi & marka tengah.
+function drawSegment(ctx, g, p1, p2, segIndex, fog) {
+  const band = Math.floor(segIndex / SS.RUMBLE) % 2 === 0;
+  const R = SS.ROAD;
+  const r1 = p1.sw / 6, r2 = p2.sw / 6;
+  const l1 = p1.sw / 32, l2 = p2.sw / 32;
+
+  ctx.fillStyle = band ? R.grassA : R.grassB;
+  ctx.fillRect(0, p2.sy, SS.W, p1.sy - p2.sy);
+
+  poly(ctx, p1.sx - p1.sw - r1, p1.sy, p1.sx - p1.sw, p1.sy, p2.sx - p2.sw, p2.sy, p2.sx - p2.sw - r2, p2.sy, band ? R.rumbleA : R.rumbleB);
+  poly(ctx, p1.sx + p1.sw + r1, p1.sy, p1.sx + p1.sw, p1.sy, p2.sx + p2.sw, p2.sy, p2.sx + p2.sw + r2, p2.sy, band ? R.rumbleA : R.rumbleB);
+  poly(ctx, p1.sx - p1.sw, p1.sy, p1.sx + p1.sw, p1.sy, p2.sx + p2.sw, p2.sy, p2.sx - p2.sw, p2.sy, band ? R.roadA : R.roadB);
+
+  // sheen jalan basah saat hujan
+  if (g.raining) {
+    ctx.globalAlpha = 0.16;
+    poly(ctx, p1.sx - p1.sw * 0.45, p1.sy, p1.sx + p1.sw * 0.45, p1.sy, p2.sx + p2.sw * 0.45, p2.sy, p2.sx - p2.sw * 0.45, p2.sy, '#eaf6ff');
+    ctx.globalAlpha = 1;
+  }
+
+  // garis tepi
+  poly(ctx, p1.sx - p1.sw, p1.sy, p1.sx - p1.sw + l1 * 2, p1.sy, p2.sx - p2.sw + l2 * 2, p2.sy, p2.sx - p2.sw, p2.sy, R.edge);
+  poly(ctx, p1.sx + p1.sw - l1 * 2, p1.sy, p1.sx + p1.sw, p1.sy, p2.sx + p2.sw, p2.sy, p2.sx + p2.sw - l2 * 2, p2.sy, R.edge);
+
+  // marka tengah putus-putus
+  if (band) {
+    poly(ctx, p1.sx - l1, p1.sy, p1.sx + l1, p1.sy, p2.sx + l2, p2.sy, p2.sx - l2, p2.sy, R.lane);
+  }
+
+  // garis finis kotak-kotak pada segmen 0
+  if (segIndex === 0) {
+    const cols = 8;
+    for (let c = 0; c < cols; c++) {
+      const t1 = -1 + (2 * c) / cols, t2 = -1 + (2 * (c + 1)) / cols;
+      poly(ctx,
+        p1.sx + p1.sw * t1, p1.sy, p1.sx + p1.sw * t2, p1.sy,
+        p2.sx + p2.sw * t2, p2.sy, p2.sx + p2.sw * t1, p2.sy,
+        c % 2 === 0 ? '#111111' : '#ffffff');
+    }
+  }
+
+  if (fog > 0.01) {
+    ctx.globalAlpha = fog;
+    ctx.fillStyle = g.raining ? '#cfdde6' : '#dff2ff';
+    ctx.fillRect(0, p2.sy, SS.W, p1.sy - p2.sy);
+    ctx.globalAlpha = 1;
+  }
+}
+
+// Sprite tepi jalan: pohon, lampu, chevron, papan iklan, gantry.
+function drawSprite(ctx, spr, sx, sy, scale) {
+  const S = scale * SS.W / 2; // px per unit dunia
+  if (spr.kind === 'tree') {
+    const h = 900 * spr.scale * S;
+    const w = h * 0.62;
+    ctx.fillStyle = '#7a4a21';
+    ctx.fillRect(sx - w * 0.06, sy - h * 0.34, w * 0.12, h * 0.34);
+    ctx.fillStyle = '#2e8b3a';
+    ctx.beginPath();
+    ctx.arc(sx, sy - h * 0.62, w * 0.5, 0, Math.PI * 2);
+    ctx.arc(sx - w * 0.3, sy - h * 0.45, w * 0.34, 0, Math.PI * 2);
+    ctx.arc(sx + w * 0.3, sy - h * 0.45, w * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#3aa84a';
+    ctx.beginPath();
+    ctx.arc(sx - w * 0.12, sy - h * 0.7, w * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (spr.kind === 'lamp') {
+    const h = 1100 * S;
+    ctx.strokeStyle = '#44506a';
+    ctx.lineWidth = Math.max(1, 26 * S);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy); ctx.lineTo(sx, sy - h);
+    ctx.lineTo(sx + (spr.offset < 0 ? 1 : -1) * 220 * S, sy - h);
+    ctx.stroke();
+    ctx.fillStyle = '#ffe9a8';
+    ctx.beginPath();
+    ctx.arc(sx + (spr.offset < 0 ? 1 : -1) * 220 * S, sy - h, Math.max(1.5, 44 * S), 0, Math.PI * 2);
+    ctx.fill();
+  } else if (spr.kind === 'chevron') {
+    const w = 420 * S, h = 300 * S;
+    ctx.fillStyle = '#f7f7f7';
+    ctx.fillRect(sx - w / 2, sy - h, w, h * 0.72);
+    ctx.strokeStyle = '#222';
+    ctx.lineWidth = Math.max(1, 14 * S);
+    ctx.strokeRect(sx - w / 2, sy - h, w, h * 0.72);
+    ctx.fillStyle = '#e63b2e';
+    ctx.beginPath();
+    const d = spr.dir || 1;
+    ctx.moveTo(sx - d * w * 0.22, sy - h * 0.92);
+    ctx.lineTo(sx + d * w * 0.26, sy - h * 0.64);
+    ctx.lineTo(sx - d * w * 0.22, sy - h * 0.36);
+    ctx.lineTo(sx - d * w * 0.02, sy - h * 0.64);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#44506a';
+    ctx.fillRect(sx - 12 * S, sy - h * 0.28, 24 * S, h * 0.28);
+  } else if (spr.kind === 'board') {
+    const w = 1500 * S, h = 520 * S;
+    ctx.fillStyle = '#44506a';
+    ctx.fillRect(sx - w * 0.32, sy - h * 0.4, w * 0.07, h * 0.4);
+    ctx.fillRect(sx + w * 0.25, sy - h * 0.4, w * 0.07, h * 0.4);
+    ctx.fillStyle = '#123a6d';
+    ctx.fillRect(sx - w / 2, sy - h, w, h * 0.66);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1, 16 * S);
+    ctx.strokeRect(sx - w / 2, sy - h, w, h * 0.66);
+    if (w > 60) SS.text(ctx, spr.text, sx, sy - h * 0.67, Math.min(64, w * 0.16), 'center', '#ffd23e');
+  }
+}
+
+// Gantry finis: dua tiang + banner catur + teks.
+function drawGantry(ctx, p) {
+  const S = p.scale * SS.W / 2;
+  const roadHalf = SS.ROAD_W * S;
+  const postW = Math.max(2, 90 * S);
+  const topY = p.sy - 1500 * S;
+  ctx.fillStyle = '#2b3550';
+  ctx.fillRect(p.sx - roadHalf - postW, topY, postW, p.sy - topY);
+  ctx.fillRect(p.sx + roadHalf, topY, postW, p.sy - topY);
+  const bw = roadHalf * 2 + postW * 2;
+  const bh = Math.min(175, Math.max(18, 340 * S));
+  // strip catur
+  const cols = 16;
+  for (let c = 0; c < cols; c++) {
+    ctx.fillStyle = c % 2 === 0 ? '#111' : '#fff';
+    ctx.fillRect(p.sx - bw / 2 + (bw * c) / cols, topY, bw / cols, bh * 0.34);
+  }
+  ctx.fillStyle = '#123a6d';
+  ctx.fillRect(p.sx - bw / 2, topY + bh * 0.34, bw, bh * 0.66);
+  if (bw > 180) SS.text(ctx, 'SLIPSTREAM SERENADE', p.sx, topY + bh * 0.67, Math.min(56, bw * 0.075), 'center', '#ffd23e');
+}
+
+// Mobil vektor tampak belakang: bodi, kabin, spoiler, roda, lampu, api.
+function drawCar(ctx, cx, cy, w, color, dark, opts) {
+  opts = opts || {};
+  const h = w * 0.46;
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (opts.tilt) ctx.rotate(opts.tilt);
+
+  // bayangan
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath();
+  ctx.ellipse(0, -h * 0.04, w * 0.52, h * 0.1, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // api knalpot saat boost
+  if (opts.flames) {
+    const fl = w * (0.16 + 0.05 * Math.sin(opts.flameT * 40));
+    for (const fx of [-w * 0.28, w * 0.28]) {
+      ctx.fillStyle = '#ff7b2e';
+      ctx.beginPath();
+      ctx.moveTo(fx - w * 0.07, -h * 0.16);
+      ctx.lineTo(fx, -h * 0.16 + fl);
+      ctx.lineTo(fx + w * 0.07, -h * 0.16);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ffd23e';
+      ctx.beginPath();
+      ctx.moveTo(fx - w * 0.04, -h * 0.16);
+      ctx.lineTo(fx, -h * 0.16 + fl * 0.62);
+      ctx.lineTo(fx + w * 0.04, -h * 0.16);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  // roda
+  ctx.fillStyle = '#14181f';
+  ctx.fillRect(-w * 0.5, -h * 0.3, w * 0.13, h * 0.3);
+  ctx.fillRect(w * 0.37, -h * 0.3, w * 0.13, h * 0.3);
+
+  // bodi utama
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.5, -h * 0.12);
+  ctx.lineTo(-w * 0.47, -h * 0.52);
+  ctx.quadraticCurveTo(-w * 0.46, -h * 0.62, -w * 0.34, -h * 0.64);
+  ctx.lineTo(w * 0.34, -h * 0.64);
+  ctx.quadraticCurveTo(w * 0.46, -h * 0.62, w * 0.47, -h * 0.52);
+  ctx.lineTo(w * 0.5, -h * 0.12);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = dark;
+  ctx.fillRect(-w * 0.5, -h * 0.2, w, h * 0.08);
+
+  // kabin kaca
+  ctx.fillStyle = '#1d2b3d';
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.3, -h * 0.62);
+  ctx.lineTo(-w * 0.2, -h * 0.92);
+  ctx.lineTo(w * 0.2, -h * 0.92);
+  ctx.lineTo(w * 0.3, -h * 0.62);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillRect(-w * 0.18, -h * 0.9, w * 0.1, h * 0.24);
+
+  // spoiler
+  ctx.fillStyle = dark;
+  ctx.fillRect(-w * 0.52, -h * 0.86, w * 1.04, h * 0.09);
+  ctx.fillRect(-w * 0.36, -h * 0.78, w * 0.07, h * 0.16);
+  ctx.fillRect(w * 0.29, -h * 0.78, w * 0.07, h * 0.16);
+
+  // lampu belakang
+  ctx.fillStyle = '#ff2e3e';
+  ctx.fillRect(-w * 0.44, -h * 0.44, w * 0.2, h * 0.1);
+  ctx.fillRect(w * 0.24, -h * 0.44, w * 0.2, h * 0.1);
+
+  // nomor di bodi
+  if (opts.num && w > 70) {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, -h * 0.42, w * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+    SS.text(ctx, String(opts.num), 0, -h * 0.42, w * 0.14, 'center', '#14202e');
+  }
+  ctx.restore();
+}
+
+// Pita slipstream putus-putus dari rival ke mobil pemain.
+function drawRibbon(ctx, g, rx, ry, rw) {
+  const px = SS.W / 2, py = SS.H - 220;
+  const grad = ctx.createLinearGradient(rx, ry, px, py);
+  grad.addColorStop(0, 'rgba(120,230,255,0.55)');
+  grad.addColorStop(1, 'rgba(120,230,255,0.12)');
+  ctx.strokeStyle = grad;
+  ctx.lineCap = 'round';
+  const off = (g.time * 320) % 46;
+  for (const lane of [-0.32, 0, 0.32]) {
+    ctx.lineWidth = Math.max(3, rw * 0.07);
+    ctx.setLineDash([26, 20]);
+    ctx.lineDashOffset = -off;
+    ctx.beginPath();
+    ctx.moveTo(rx + rw * lane, ry - rw * 0.06);
+    ctx.quadraticCurveTo((rx + px) / 2 + rw * lane * 0.6, (ry + py) / 2, px + 130 * lane, py);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+}
+
+// Semprotan air di belakang mobil (dua lapis) saat hujan.
+function drawSpray(ctx, g, cx, cy, w, strong) {
+  const rng = SS.frameRng(g.seed, g.frame);
+  const layers = strong ? [0.55, 0.34] : [0.5, 0.32];
+  for (let li = 0; li < 2; li++) {
+    ctx.fillStyle = 'rgba(240,250,255,' + layers[li] + ')';
+    for (let i = 0; i < 7; i++) {
+      const t = rng();
+      const ex = cx + (rng() - 0.5) * w * (0.7 + t * 0.7);
+      const ey = cy - t * w * 0.16 + rng() * 6;
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, w * (0.1 + t * 0.16) * (li ? 1.4 : 1), w * 0.05, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+// Hujan: 280 streak miring, deterministik per frame.
+function drawRain(ctx, g) {
+  const rng = SS.frameRng(g.seed + 99, g.frame);
+  ctx.strokeStyle = 'rgba(234,246,255,' + SS.RAIN_ALPHA + ')';
+  ctx.lineWidth = SS.RAIN_W;
+  ctx.beginPath();
+  for (let i = 0; i < SS.RAIN_STREAKS; i++) {
+    const x = rng() * SS.W;
+    const y = rng() * SS.H;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 7, y + SS.RAIN_LEN);
+  }
+  ctx.stroke();
+}
+
+// Garis kecepatan radial saat boost.
+function drawSpeedLines(ctx, g) {
+  const rng = SS.frameRng(g.seed + 7, g.frame);
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let i = 0; i < 26; i++) {
+    const ang = rng() * Math.PI * 2;
+    const r0 = 260 + rng() * 240;
+    const r1 = r0 + 60 + rng() * 110;
+    const cx = SS.W / 2, cy = SS.H * 0.52;
+    ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0 * 0.62);
+    ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1 * 0.62);
+  }
+  ctx.stroke();
+}
+
+// Render dunia lengkap satu frame.
+SS.render = function (ctx, g) {
+  const p = g.player;
+  const segs = g.segs;
+  const N = segs.length;
+  const trackLen = N * SS.SEG;
+
+  ctx.save();
+  if (g.shake > 0.2) {
+    ctx.translate(Math.sin(g.time * 47) * g.shake, Math.cos(g.time * 39) * g.shake * 0.6);
+  }
+
+  drawSky(ctx, g);
+
+  const baseSeg = SS.segAt(segs, p.z);
+  const basePct = (p.z % SS.SEG) / SS.SEG;
+  const playerSeg = SS.segAt(segs, p.z + SS.PLAYER_Z);
+  const playerPct = ((p.z + SS.PLAYER_Z) % SS.SEG) / SS.SEG;
+  const playerY = SS.lerp(playerSeg.y1, playerSeg.y2, playerPct);
+  const camY = SS.CAM_H + playerY;
+
+  const pos = ((p.z % trackLen) + trackLen) % trackLen;
+  let maxY = SS.H;
+  let x = 0;
+  let dx = -(baseSeg.curve * basePct);
+  const drawn = [];
+
+  for (let n = 0; n < SS.DRAW_SEGS; n++) {
+    const seg = segs[(baseSeg.index + n) % N];
+    const looped = seg.index < baseSeg.index;
+    const camZ = pos - (looped ? trackLen : 0);
+    const p1 = project({ x: 0, y: seg.y1, z: seg.index * SS.SEG }, p.x * SS.ROAD_W - x, camY, camZ);
+    const p2 = project({ x: 0, y: seg.y2, z: (seg.index + 1) * SS.SEG }, p.x * SS.ROAD_W - x - dx, camY, camZ);
+    x += dx;
+    dx += seg.curve;
+
+    seg._p1 = p1; seg._p2 = p2; seg._clip = maxY;
+    if (p1.cz <= SS.CAM_DEPTH || p2.sy >= p1.sy || p2.sy >= maxY) continue;
+    const fog = Math.pow(n / SS.DRAW_SEGS, 2.2) * 0.5;
+    drawSegment(ctx, g, p1, p2, seg.index, fog);
+    drawn.push(seg);
+    maxY = p1.sy;
+  }
+
+  // sprite + rival dari jauh ke dekat
+  let draftScreen = null;
+  for (let n = drawn.length - 1; n >= 0; n--) {
+    const seg = drawn[n];
+    const p1 = seg._p1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, SS.W, seg._clip);
+    ctx.clip();
+
+    for (const spr of seg.sprites) {
+      const sx = p1.sx + p1.scale * spr.offset * SS.ROAD_W * SS.W / 2;
+      if (spr.kind === 'gantry') drawGantry(ctx, p1);
+      else drawSprite(ctx, spr, sx, p1.sy, p1.scale);
+    }
+
+    for (const r of g.rivals) {
+      const rSeg = SS.segAt(segs, r.z);
+      if (rSeg.index !== seg.index) continue;
+      const pct = (r.z % SS.SEG) / SS.SEG;
+      const scale = SS.lerp(seg._p1.scale, seg._p2.scale, pct);
+      const sx = SS.lerp(seg._p1.sx, seg._p2.sx, pct) + scale * r.x * SS.ROAD_W * SS.W / 2;
+      const sy = SS.lerp(seg._p1.sy, seg._p2.sy, pct);
+      const w = scale * 1750 * SS.W / 2;
+      if (w < 4) continue;
+      if (g.raining) drawSpray(ctx, g, sx, sy, w, false);
+      drawCar(ctx, sx, sy, w, r.def.color, r.def.dark, { num: r.def.num, flameT: g.time });
+      if (g.drafting === r) draftScreen = { x: sx, y: sy, w: w };
+      // label nama rival dekat
+      if (w > 95) {
+        const label = '#' + r.def.num + ' ' + r.def.name;
+        ctx.font = '800 ' + Math.min(30, w * 0.13) + 'px Arial';
+        const tw = ctx.measureText(label).width + 18;
+        ctx.fillStyle = 'rgba(10,25,40,0.72)';
+        ctx.beginPath();
+        ctx.roundRect(sx - tw / 2, sy - w * 0.62 - 34, tw, 30, 8);
+        ctx.fill();
+        SS.text(ctx, label, sx, sy - w * 0.62 - 19, Math.min(22, w * 0.1), 'center', '#ffffff');
+      }
+    }
+    ctx.restore();
+  }
+
+  // ribbon slipstream di atas rival, di bawah mobil pemain
+  if (draftScreen && g.state !== 'results') {
+    drawRibbon(ctx, g, draftScreen.x, draftScreen.y, draftScreen.w);
+  }
+
+  // mobil pemain
+  const bounce = Math.sin(g.time * 22) * (p.speed / SS.MAXV) * 2.2;
+  const pw = 320;
+  const px = SS.W / 2 + p.steerVis * 26;
+  const py = g.state === 'results' ? SS.H - 6 : SS.H - 96 + bounce;
+  if (g.raining) drawSpray(ctx, g, px, py, pw, true);
+  drawCar(ctx, px, py, pw, SS.PLAYER_COLOR, SS.PLAYER_DARK, {
+    flames: g.boostT > 0, flameT: g.time, tilt: p.steerVis * 0.045, num: 1
+  });
+
+  if (g.boostT > 0) drawSpeedLines(ctx, g);
+  if (g.raining) drawRain(ctx, g);
+
+  ctx.restore();
+};
+

@@ -13,32 +13,42 @@ function rivalByNum(g, num) {
   return g.rivals.find(r => r.def.num === num);
 }
 
-// COVER: judul di atas demo hidup — P4, lap 2, 224 km/h, DRAFT 68%.
+// COVER: start grid tepat saat "GO!" — pemain P8 di bawah gantry,
+// tujuh rival terstagger melintasi garis catur segmen 0, LAP 1/3, 0 km/h.
 function stageCover(g) {
-  g.state = 'title';
-  g.player.z = SS.LAP_LEN + 42000;
-  g.player.x = 0.05;
-  g.player.speed = 224 * SS.KMH;
-  g.lap = 2;
-  g.raceTime = 33.2;
-  g.overtakes = 2;
-  g.meter = 0.68;
+  g.state = 'count';
+  g.countT = 0.1;                 // label countdown terbaca "GO!"
+  g.player.z = SS.LAP_LEN - 1600; // segmen 868: gantry 8 segmen di depan
+  g.player.x = 0;
+  g.player.speed = 0;
+  g.lap = 1;
+  g.raceTime = 0;
+  g.overtakes = 0;
+  g.meter = 0;
+  g.boostT = 0;
+  g.boostReady = false;
+  g.drafting = null;
+  g.popup = null;
+  g.banner = null;
+  g.raining = false;
   const pz = g.player.z;
-  placeRival(rivalByNum(g, 7), pz, 3600, 0.5, 9800);    // PELL — target draft
-  placeRival(rivalByNum(g, 2), pz, 6200, -0.3, 10100);  // VEX
-  placeRival(rivalByNum(g, 4), pz, 9000, 0.35, 9900);   // MIRA
-  placeRival(rivalByNum(g, 9), pz, -3200, -0.4, 9600);
-  placeRival(rivalByNum(g, 5), pz, -6100, 0.3, 9500);
-  placeRival(rivalByNum(g, 11), pz, -9200, -0.15, 9400);
-  placeRival(rivalByNum(g, 3), pz, -12500, 0.45, 9300);
-  g.drafting = rivalByNum(g, 7);
-  g.position = 4;
+  // grid: dz 2000..8800 melintasi segmen 0; baris depan sebagian keluar
+  // frame di tepi agar koridor tengah memuat lima bodi rival terlihat
+  placeRival(rivalByNum(g, 2), pz, 2000, -0.85, 0);   // VEX — baris depan tepi kiri
+  placeRival(rivalByNum(g, 7), pz, 2600, 0.85, 0);    // PELL — baris depan tepi kanan
+  placeRival(rivalByNum(g, 4), pz, 4400, -0.7, 0);    // MIRA
+  placeRival(rivalByNum(g, 9), pz, 5400, 0.85, 0);    // JUNO
+  placeRival(rivalByNum(g, 5), pz, 6400, 0.0, 0);     // OTTO
+  placeRival(rivalByNum(g, 11), pz, 7600, 0.3, 0);    // SABLE
+  placeRival(rivalByNum(g, 3), pz, 8800, -0.15, 0);   // RUE — pole position
+  g.position = 8;
 }
 
-// DRAFT: boost aktif — P2, lap 2, 265 km/h, popup overtake, langit hangat.
+// DRAFT: boost keluar tikungan kanan keras — kamera segmen 284 (pendekatan
+// curve +5), chevron segmen 296 terbaca, tiga rival di depan, P4, 265 km/h.
 function stageDraft(g) {
   g.state = 'race';
-  g.player.z = SS.LAP_LEN + 61000;
+  g.player.z = SS.LAP_LEN + 56900; // segmen 284
   g.player.x = -0.05;
   g.player.speed = 265 * SS.KMH;
   g.lap = 2;
@@ -46,23 +56,24 @@ function stageDraft(g) {
   g.overtakes = 5;
   g.meter = 1;
   g.boostT = 1.7;
-  g.popup = { text: 'P2 — OVERTAKE!', t: 1.7 };
+  g.popup = { text: 'P4 — OVERTAKE!', t: 1.7 };
   const pz = g.player.z;
-  placeRival(rivalByNum(g, 2), pz, 1500, -0.28, 10400); // VEX dekat di depan-kiri
-  placeRival(rivalByNum(g, 4), pz, -1200, 0.3, 10000);  // MIRA baru disalip (momen popup)
-  placeRival(rivalByNum(g, 7), pz, -2400, 0.35, 9900);
-  placeRival(rivalByNum(g, 9), pz, -5600, -0.4, 9700);
-  placeRival(rivalByNum(g, 5), pz, -8800, 0.2, 9600);
-  placeRival(rivalByNum(g, 11), pz, -12100, -0.3, 9500);
-  placeRival(rivalByNum(g, 3), pz, -15400, 0.4, 9400);
+  placeRival(rivalByNum(g, 2), pz, 2800, -0.45, 9900);  // VEX mengerem keras, kecepatan berlebih
+  placeRival(rivalByNum(g, 4), pz, 5600, 0.3, 9600);    // MIRA di apex dalam
+  placeRival(rivalByNum(g, 7), pz, 9800, 0.8, 9900);    // PELL keluar tikungan
+  placeRival(rivalByNum(g, 9), pz, -2600, -0.4, 9700);  // JUNO baru disalip (momen popup)
+  placeRival(rivalByNum(g, 5), pz, -5900, 0.25, 9600);
+  placeRival(rivalByNum(g, 11), pz, -9200, -0.3, 9500);
+  placeRival(rivalByNum(g, 3), pz, -12500, 0.4, 9400);
   g.drafting = rivalByNum(g, 2);
-  g.position = 2;
+  g.position = 4;
 }
 
-// STORM: lap akhir hujan — P3, 219 km/h, DRAFT 84%, banner hujan.
+// STORM: lap akhir hujan di pendekatan hairpin kiri — kamera segmen 370,
+// chevron segmen 382 terbaca, tiga rival terpisah visual, P4, DRAFT 84%.
 function stageStorm(g) {
   g.state = 'race';
-  g.player.z = 2 * SS.LAP_LEN + 30000;
+  g.player.z = 2 * SS.LAP_LEN + 74100; // segmen 370
   g.player.x = 0.02;
   g.player.speed = 219 * SS.KMH;
   g.lap = 3;
@@ -72,21 +83,22 @@ function stageStorm(g) {
   g.raining = true;
   g.banner = { text: 'FINAL LAP — RAIN!', t: 3 };
   const pz = g.player.z;
-  placeRival(rivalByNum(g, 2), pz, 2400, 0.08, 10200);  // VEX — target draft
-  placeRival(rivalByNum(g, 4), pz, 6100, -0.35, 10100); // MIRA
-  placeRival(rivalByNum(g, 7), pz, -2800, 0.4, 9900);
-  placeRival(rivalByNum(g, 9), pz, -5900, -0.25, 9800);
-  placeRival(rivalByNum(g, 5), pz, -9100, 0.3, 9700);
-  placeRival(rivalByNum(g, 11), pz, -12400, -0.4, 9600);
-  placeRival(rivalByNum(g, 3), pz, -15700, 0.2, 9500);
+  placeRival(rivalByNum(g, 2), pz, 3000, 0.3, 9600);    // VEX — target draft, mengerem
+  placeRival(rivalByNum(g, 4), pz, 6800, -0.2, 9300);   // MIRA — jalur dalam hairpin
+  placeRival(rivalByNum(g, 7), pz, 11500, -0.5, 9700);  // PELL — keluar hairpin, dalam
+  placeRival(rivalByNum(g, 9), pz, -3000, 0.4, 9800);
+  placeRival(rivalByNum(g, 5), pz, -6200, -0.25, 9700);
+  placeRival(rivalByNum(g, 11), pz, -9400, 0.3, 9600);
+  placeRival(rivalByNum(g, 3), pz, -12600, -0.4, 9500);
   g.drafting = rivalByNum(g, 2);
-  g.position = 3;
+  g.position = 4;
 }
 
-// FINISH: hasil VICTORY P1 di depan gantry.
+// FINISH: hasil VICTORY P1 tepat melintasi garis catur di bawah gantry —
+// pita catur segmen 0 terbaca melintasi aspal di belakang mobil pemain.
 function stageFinish(g) {
   g.state = 'results';
-  g.player.z = 3 * SS.LAP_LEN - 2400;
+  g.player.z = 3 * SS.LAP_LEN - 1600;
   g.player.x = 0;
   g.player.speed = 0;
   g.lap = 3;

@@ -97,11 +97,14 @@ function finishTrack(segs, rng) {
     if (Math.abs(s.curve) > 3.4 && i % 2 === 0) {
       s.sprites.push({ kind: 'chevron', offset: (s.curve > 0 ? -1.3 : 1.3), scale: 1, dir: s.curve > 0 ? 1 : -1 });
     }
-    // papan iklan sesekali
-    if (i % 47 === 20) {
-      s.sprites.push({ kind: 'board', offset: side * 2.2, scale: 1, text: boards[boardIdx++ % boards.length] });
+    // papan iklan sesekali (cukup dekat agar utuh di frame)
+    if (i % 47 === 20 && i !== 302) {
+      s.sprites.push({ kind: 'board', offset: side * 1.55, scale: 1, text: boards[boardIdx++ % boards.length] });
     }
   }
+
+  // Papan penanda tikungan keras kanan: terbaca utuh dari pendekatan segmen 284.
+  segs[300].sprites.push({ kind: 'board', offset: -1.55, scale: 1, text: 'BOOST ZONE' });
 
   // Gantry finis di segmen 0.
   segs[0].sprites.push({ kind: 'gantry', offset: 0, scale: 1 });

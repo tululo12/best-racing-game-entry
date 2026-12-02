@@ -14,7 +14,7 @@ SS.TOUCH = {
   right: { x: 166,  y: 596, w: 110, h: 92 },
   boost: { x: 1104, y: 596, w: 140, h: 92 },
   start: { x: 490,  y: 360, w: 300, h: 64 },
-  again: { x: 490,  y: 528, w: 300, h: 64 }
+  again: { x: 36,   y: 612, w: 300, h: 64 }
 };
 
 function inZone(z, x, y) {

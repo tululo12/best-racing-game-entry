@@ -12,7 +12,7 @@ function drawMeter(ctx, g) {
   const w = 520, h = 34;
   const x = SS.W / 2 - w / 2, y = SS.H - 58;
   // latar meter
-  ctx.fillStyle = 'rgba(10,25,40,0.72)';
+  ctx.fillStyle = 'rgba(24,48,72,0.5)';
   ctx.beginPath(); ctx.roundRect(x - 8, y - 8, w + 16, h + 16, 14); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,0.22)';
   ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill();
@@ -64,7 +64,7 @@ function drawRaceHud(ctx, g) {
   if (g.banner) {
     const a = SS.clamp(g.banner.t / 0.4, 0, 1);
     ctx.globalAlpha = a;
-    pill(ctx, SS.W / 2 - 330, 128, 660, 84, 'rgba(10,25,40,0.66)');
+    pill(ctx, SS.W / 2 - 330, 128, 660, 84, 'rgba(24,48,72,0.52)');
     SS.text(ctx, g.banner.text, SS.W / 2, 171, F.banner, 'center', '#ffffff');
     ctx.globalAlpha = 1;
   }
@@ -73,7 +73,7 @@ function drawRaceHud(ctx, g) {
 function drawTouch(ctx, g) {
   const T = SS.TOUCH;
   const btn = (z, label, active) => {
-    ctx.fillStyle = active ? 'rgba(255,210,62,0.85)' : 'rgba(10,25,40,0.55)';
+    ctx.fillStyle = active ? 'rgba(255,210,62,0.85)' : 'rgba(24,48,72,0.42)';
     ctx.beginPath(); ctx.roundRect(z.x, z.y, z.w, z.h, 16); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.6)';
     ctx.lineWidth = 2; ctx.stroke();
@@ -111,24 +111,26 @@ function drawCountdown(ctx, g) {
   drawRaceHud(ctx, g);
   const n = Math.ceil(g.countT - 0.2);
   const label = n >= 1 ? String(Math.min(3, n)) : 'GO!';
-  SS.text(ctx, label, SS.W / 2, SS.H * 0.42, 150, 'center', '#ffd23e');
-  SS.text(ctx, 'GET READY…', SS.W / 2, SS.H * 0.42 + 104, 36, 'center', '#ffffff');
+  // judul terbaca dari banner gantry; label besar di tengah grid start
+  SS.text(ctx, label, SS.W / 2, SS.H * 0.36, 150, 'center', '#ffd23e');
+  const sub = label === 'GO!' ? 'DRAFT. BOOST. FLY!' : 'GET READY…';
+  SS.text(ctx, sub, SS.W / 2, SS.H * 0.36 + 104, 36, 'center', '#ffffff');
 }
 
 function drawResults(ctx, g) {
   const F = SS.FONT;
   const r = g.result;
   if (!r) return;
-  ctx.fillStyle = 'rgba(8,20,38,0.26)';
+  ctx.fillStyle = 'rgba(8,20,38,0.12)';
   ctx.fillRect(0, 0, SS.W, SS.H);
 
   const title = r.kind === 'VICTORY' ? 'VICTORY!' : (r.kind === 'FINISHED' ? 'FINISHED' : 'OUT OF TIME');
   const col = r.kind === 'VICTORY' ? '#ffd23e' : '#ffffff';
-  SS.text(ctx, title, SS.W / 2, 292, F.victory, 'center', col);
-  SS.text(ctx, 'P' + r.pos + ' — ' + SS.fmtTime(r.time), SS.W / 2, 382, F.resultMain, 'center', '#ffffff');
+  SS.text(ctx, title, SS.W / 2, 250, F.victory, 'center', col);
+  SS.text(ctx, 'P' + r.pos + ' — ' + SS.fmtTime(r.time), SS.W / 2, 335, F.resultMain, 'center', '#ffffff');
   const bl = r.bestLap > 0 ? SS.fmtTime(r.bestLap) : '—';
-  SS.text(ctx, 'BEST LAP ' + bl + '  ·  OVERTAKES ' + r.overtakes, SS.W / 2, 452, F.resultStat, 'center', '#bfeaff');
-  SS.text(ctx, 'TOP SPEED ' + r.topKmh + ' km/h', SS.W / 2, 502, F.resultTop, 'center', '#ffe9a8');
+  SS.text(ctx, 'BEST LAP ' + bl + '  ·  OVERTAKES ' + r.overtakes, SS.W / 2, 405, F.resultStat, 'center', '#bfeaff');
+  SS.text(ctx, 'TOP SPEED ' + r.topKmh + ' km/h', SS.W / 2, 450, F.resultTop, 'center', '#ffe9a8');
 
   const z = SS.TOUCH.again;
   pill(ctx, z.x, z.y, z.w, z.h, '#ffd23e');

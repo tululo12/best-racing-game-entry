@@ -10,7 +10,7 @@ SS.newGame = function (seed) {
     frame: 0,
     countT: 0,
     raceTime: 0,
-    player: { z: 0, x: 0, speed: 0, steerVis: 0 },
+    player: { z: 0, x: 0, speed: 0, steerVis: 0, braking: false },
     rivals: SS.makeRivals(seed),
     meter: 0,                // meter DRAFT 0..1
     boostReady: false,
@@ -42,7 +42,7 @@ SS.startRace = function (g) {
   g.state = 'count';
   g.countT = 3.2;
   g.raceTime = 0;
-  g.player = { z: 0, x: 0, speed: 0, steerVis: 0 };
+  g.player = { z: 0, x: 0, speed: 0, steerVis: 0, braking: false };
   g.meter = 0; g.boostReady = false; g.boostT = 0; g.graceT = 0;
   g.lap = 1; g.lapStart = 0; g.bestLap = Infinity;
   g.overtakes = 0; g.topKmh = 0; g.position = 8;
@@ -91,6 +91,7 @@ function stepPlayer(g, dt, ctl) {
 
   // gas otomatis dengan tapering menuju top speed (tidak berlaku di luar jalan)
   const offroad = Math.abs(p.x) > 1;
+  p.braking = !!ctl.brake;
   if (ctl.brake) {
     p.speed -= SS.BRAKE * dt;
   } else if (!offroad) {

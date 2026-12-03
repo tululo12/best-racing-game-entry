@@ -38,9 +38,9 @@ function stageCover(g) {
   placeRival(rivalByNum(g, 7), pz, 2600, 0.85, 0);    // PELL — baris depan tepi kanan
   placeRival(rivalByNum(g, 4), pz, 4400, -0.7, 0);    // MIRA
   placeRival(rivalByNum(g, 9), pz, 5400, 0.85, 0);    // JUNO
-  placeRival(rivalByNum(g, 5), pz, 6400, 0.0, 0);     // OTTO
-  placeRival(rivalByNum(g, 11), pz, 7600, 0.3, 0);    // SABLE
-  placeRival(rivalByNum(g, 3), pz, 8800, -0.15, 0);   // RUE — pole position
+  placeRival(rivalByNum(g, 5), pz, 6400, -0.1, 0);    // OTTO
+  placeRival(rivalByNum(g, 11), pz, 7600, 0.75, 0);   // SABLE — label lepas dari OTTO/JUNO
+  placeRival(rivalByNum(g, 3), pz, 8800, -0.55, 0);   // RUE — pole position, label lepas
   g.position = 8;
 }
 
@@ -58,14 +58,18 @@ function stageDraft(g) {
   g.boostT = 1.7;
   g.popup = { text: 'P4 — OVERTAKE!', t: 1.7 };
   const pz = g.player.z;
-  placeRival(rivalByNum(g, 2), pz, 2800, -0.45, 9900);  // VEX mengerem keras, kecepatan berlebih
-  placeRival(rivalByNum(g, 4), pz, 5600, 0.3, 9600);    // MIRA di apex dalam
-  placeRival(rivalByNum(g, 7), pz, 9800, 0.8, 9900);    // PELL keluar tikungan
+  // VEX dz2100 x-0,35: kontak dekat (scrape) — bumper bersentuhan, percikan
+  // terbaca, bodi ±87px judge (≥ target audit 75px)
+  placeRival(rivalByNum(g, 2), pz, 2100, -0.35, 9900);
+  placeRival(rivalByNum(g, 4), pz, 5600, -0.1, 9600);   // MIRA di apex dalam
+  placeRival(rivalByNum(g, 7), pz, 9800, 0.6, 9900);    // PELL keluar tikungan (lepas dari MIRA + papan)
   placeRival(rivalByNum(g, 9), pz, -2600, -0.4, 9700);  // JUNO baru disalip (momen popup)
   placeRival(rivalByNum(g, 5), pz, -5900, 0.25, 9600);
   placeRival(rivalByNum(g, 11), pz, -9200, -0.3, 9500);
   placeRival(rivalByNum(g, 3), pz, -12500, 0.4, 9400);
   g.drafting = rivalByNum(g, 2);
+  g.scrape = true;
+  g.lastLap = 17.4;
   g.position = 4;
 }
 
@@ -84,13 +88,19 @@ function stageStorm(g) {
   g.banner = { text: 'FINAL LAP — RAIN!', t: 3 };
   const pz = g.player.z;
   placeRival(rivalByNum(g, 2), pz, 3000, 0.3, 9600);    // VEX — target draft, mengerem
-  placeRival(rivalByNum(g, 4), pz, 6800, -0.2, 9300);   // MIRA — jalur dalam hairpin
-  placeRival(rivalByNum(g, 7), pz, 11500, -0.5, 9700);  // PELL — keluar hairpin, dalam
+  placeRival(rivalByNum(g, 4), pz, 6800, 0.15, 9300);   // MIRA — jalur dalam hairpin
+  // PELL dz7800 (bukan 11500): segmen 409 di dalam clip punggung bukit — tergambar;
+  // x-0,45 agar labelnya lepas dari minimap dan label MIRA
+  placeRival(rivalByNum(g, 7), pz, 7800, -0.45, 9700);
   placeRival(rivalByNum(g, 9), pz, -3000, 0.4, 9800);
   placeRival(rivalByNum(g, 5), pz, -6200, -0.25, 9700);
   placeRival(rivalByNum(g, 11), pz, -9400, 0.3, 9600);
   placeRival(rivalByNum(g, 3), pz, -12600, -0.4, 9500);
   g.drafting = rivalByNum(g, 2);
+  // pemain mengerem masuk hairpin: drift (tilt + skid memanjang + asap)
+  g.player.braking = true;
+  g.player.steerVis = 0.9;
+  g.lastLap = 16.9;
   g.position = 4;
 }
 

@@ -20,6 +20,7 @@ SS.newGame = function (seed) {
     turbulent: false,
     lap: 1,
     lapStart: 0,
+    lastLap: 0,              // waktu lap terakhir selesai (chip split HUD)
     bestLap: Infinity,
     overtakes: 0,
     topKmh: 0,
@@ -44,7 +45,7 @@ SS.startRace = function (g) {
   g.raceTime = 0;
   g.player = { z: 0, x: 0, speed: 0, steerVis: 0, braking: false };
   g.meter = 0; g.boostReady = false; g.boostT = 0; g.graceT = 0;
-  g.lap = 1; g.lapStart = 0; g.bestLap = Infinity;
+  g.lap = 1; g.lapStart = 0; g.lastLap = 0; g.bestLap = Infinity;
   g.overtakes = 0; g.topKmh = 0; g.position = 8;
   g.popup = null; g.banner = null; g.raining = false;
   g.contactCd = 0; g.shake = 0; g.result = null; g.finished = false;
@@ -200,7 +201,7 @@ function stepProgress(g) {
   const newLap = Math.floor(p.z / SS.LAP_LEN) + 1;
   if (newLap > g.lap && g.state === 'race') {
     const lapTime = g.raceTime - g.lapStart;
-    if (lapTime > 5) g.bestLap = Math.min(g.bestLap, lapTime);
+    if (lapTime > 5) { g.bestLap = Math.min(g.bestLap, lapTime); g.lastLap = lapTime; }
     g.lapStart = g.raceTime;
     g.lap = newLap;
     if (g.lap === SS.LAPS) {

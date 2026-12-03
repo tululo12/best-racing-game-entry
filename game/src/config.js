@@ -53,7 +53,7 @@ SS.RAIN_CENTRIFUGAL = 1.18;   // dorongan tikungan saat hujan
 // sil: spoiler = lebar sayap relatif, lift = tinggi sayap, cabin = lebar kabin,
 // roof = tinggi atap kabin, stripe = garis bodi tengah, wheel = lebar roda.
 SS.RIVALS = [
-  { num: 2,  name: 'VEX',   color: '#e63b2e', dark: '#b02a1c', skill: 0.97,
+  { num: 2,  name: 'VEX',   color: '#f0563f', dark: '#c23a28', skill: 0.97,
     sil: { spoiler: 1.24, lift: 1.3, cabin: 0.9, roof: 1.02, stripe: false, wheel: 1.05 } },
   { num: 7,  name: 'PELL',  color: '#f59a23', dark: '#9c5c0e', skill: 0.94,
     sil: { spoiler: 1.0, lift: 1.0, cabin: 1.0, roof: 0.98, stripe: true, wheel: 1.0 } },
@@ -75,8 +75,8 @@ SS.PLAYER_SIL = { spoiler: 1.06, lift: 1.05, cabin: 1.0, roof: 1.0, stripe: true
 // ---- palet langit per fase ----
 SS.SKY = {
   day:   { top: '#5fb2f2', mid: '#9fd8fb', bot: '#e8f7ff', sun: '#fff3b0', hill1: '#7dbb6a', hill2: '#5da34e' },
-  boost: { top: '#ff9d5c', mid: '#ffc98a', bot: '#fff0d6', sun: '#ffe9a8', hill1: '#c98d5a', hill2: '#a86f42' },
-  storm: { top: '#7e97a8', mid: '#a9bfcc', bot: '#dde7ec', sun: '#e8eef2', hill1: '#6f8f74', hill2: '#55755c' }
+  boost: { top: '#ffb37a', mid: '#ffd9a3', bot: '#fff6e0', sun: '#fff3b0', hill1: '#d8a06a', hill2: '#bc8450' },
+  storm: { top: '#8ba6b8', mid: '#b8ccd8', bot: '#e6eff3', sun: '#eef3f6', hill1: '#7d9d82', hill2: '#648468' }
 };
 
 // ---- warna jalan & rumput (dua pita bergantian) ----

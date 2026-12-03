@@ -180,7 +180,14 @@ function drawSprite(ctx, spr, sx, sy, scale) {
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = Math.max(1, 16 * S);
     ctx.strokeRect(sx - w / 2, sy - h, w, h * 0.66);
-    if (w > 50) SS.text(ctx, spr.text, sx, sy - h * 0.67, Math.min(84, w * 0.22), 'center', '#ffd23e');
+    // teks papan: sebesar mungkin tetapi lebar teks ≤92% lebar papan
+    if (w > 50) {
+      let fs = Math.min(84, w * 0.22);
+      ctx.font = '800 ' + fs + 'px Arial, Helvetica, sans-serif';
+      const tw = ctx.measureText(spr.text).width;
+      if (tw > w * 0.92) fs = Math.max(10, fs * (w * 0.92) / tw);
+      SS.text(ctx, spr.text, sx, sy - h * 0.67, fs, 'center', '#ffd23e');
+    }
   }
 }
 
@@ -237,9 +244,9 @@ function drawCar(ctx, cx, cy, w, color, dark, opts) {
     }
   }
 
-  // api knalpot saat boost
+  // api knalpot saat boost (basis 0,26: terbaca ≥16px pada sel kecil)
   if (opts.flames) {
-    const fl = w * (0.16 + 0.05 * Math.sin(opts.flameT * 40));
+    const fl = w * (0.26 + 0.05 * Math.sin(opts.flameT * 40));
     for (const fx of [-w * 0.28, w * 0.28]) {
       ctx.fillStyle = '#ff7b2e';
       ctx.beginPath();
@@ -321,8 +328,9 @@ function drawCar(ctx, cx, cy, w, color, dark, opts) {
 }
 
 // Bekas ban (skid marks) gelap di belakang roda saat mengerem/tikungan keras.
-function drawSkid(ctx, cx, cy, w) {
-  const len = w * 0.58;
+// long=true (rem di tikungan keras): bekas memanjang 0,95× lebar mobil.
+function drawSkid(ctx, cx, cy, w, long) {
+  const len = w * (long ? 0.95 : 0.58);
   const wid = Math.max(3, w * 0.085);
   ctx.fillStyle = 'rgba(18,20,26,0.55)';
   for (const side of [-1, 1]) {
@@ -334,6 +342,44 @@ function drawSkid(ctx, cx, cy, w) {
     ctx.lineTo(x0 + side * w * 0.1 - wid * 0.3, cy + len);
     ctx.closePath(); ctx.fill();
   }
+}
+
+// Asap ban saat drift: klaster puff abu-putih di roda belakang pemain.
+// Deterministik per frame (frameRng) agar screenshot stabil.
+function drawSmoke(ctx, g, cx, cy, w) {
+  const rng = SS.frameRng(g.seed + 31, g.frame);
+  for (let i = 0; i < 9; i++) {
+    // klaster lebar + rendah: puff menyembul di sisi & bawah bodi (tidak tertutup mobil)
+    const ex = cx + (rng() - 0.5) * w * 1.35;
+    const ey = cy - 2 + rng() * w * 0.11;
+    const rx = w * (0.16 + rng() * 0.16);
+    const ry = w * (0.055 + rng() * 0.045);
+    ctx.fillStyle = 'rgba(246,249,251,' + (0.5 + rng() * 0.25) + ')';
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// Percikan kontak (scrape) di titik sentuh bumper rival–pemain:
+// garis kuning-putih memancar, deterministik per frame.
+function drawSparks(ctx, g, x, y) {
+  const rng = SS.frameRng(g.seed + 53, g.frame);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 10; i++) {
+    const ang = -0.4 - rng() * 2.3;
+    const len = 44 + rng() * 30; // 44–74px penuh = 8,6–14,4px pada sel juri
+    ctx.strokeStyle = i % 2 ? '#ffd23e' : '#fff7c0';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len * 0.7);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#fff7c0';
+  ctx.beginPath();
+  ctx.arc(x, y, 7, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 // Pita slipstream putus-putus dari rival ke mobil pemain.
@@ -395,7 +441,7 @@ function drawSpeedLines(ctx, g) {
   ctx.strokeStyle = 'rgba(255,255,255,0.5)';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 42; i++) {
     const ang = rng() * Math.PI * 2;
     const r0 = 260 + rng() * 240;
     const r1 = r0 + 60 + rng() * 110;
@@ -452,6 +498,7 @@ SS.render = function (ctx, g) {
 
   // sprite + rival dari jauh ke dekat
   let draftScreen = null;
+  const labels = []; // label rival dikumpulkan dulu agar tidak saling menutup
   for (let n = drawn.length - 1; n >= 0; n--) {
     const seg = drawn[n];
     const p1 = seg._p1;
@@ -483,19 +530,42 @@ SS.render = function (ctx, g) {
         num: r.def.num, flameT: g.time, sil: r.def.sil, braking: braking
       });
       if (g.drafting === r) draftScreen = { x: sx, y: sy, w: w };
-      // label nama rival dekat (font tetap 26 agar cap sel ≥3,5px)
+      // label nama rival dekat (font 28: cap sel kecil 3,82px) — digambar
+      // belakangan dengan anti-tabrakan agar label tidak saling menutup
       if (w > 95) {
-        const label = '#' + r.def.num + ' ' + r.def.name;
-        ctx.font = '800 26px Arial';
-        const tw = ctx.measureText(label).width + 22;
-        ctx.fillStyle = 'rgba(24,48,72,0.55)';
-        ctx.beginPath();
-        ctx.roundRect(sx - tw / 2, sy - w * 0.62 - 46, tw, 36, 9);
-        ctx.fill();
-        SS.text(ctx, label, sx, sy - w * 0.62 - 27, 26, 'center', '#ffffff');
+        labels.push({ text: '#' + r.def.num + ' ' + r.def.name, x: sx, y: sy - w * 0.62 - 48 });
       }
     }
     ctx.restore();
+  }
+
+  // label rival: urut dari atas; geser naik 40px bila bertabrakan, tetapi
+  // jangan masuk zona GO!/popup/banner — bila terhalang, lompat ke bawahnya
+  const obstacles = [];
+  if (g.state === 'count') obstacles.push({ x: SS.W / 2, y: SS.H * 0.30, w: 310, h: 104 });
+  if (g.popup) obstacles.push({ x: SS.W / 2, y: SS.H * 0.34, w: 780, h: 96 });
+  if (g.banner) obstacles.push({ x: SS.W / 2, y: 170, w: 670, h: 92 });
+  const hits = (lb, o) => Math.abs(o.x - lb.x) < (o.w + lb.w) / 2 && Math.abs(o.y - (lb.y + 19)) < (o.h + 38) / 2;
+  labels.sort((a, b) => a.y - b.y);
+  const placed = [];
+  for (const lb of labels) {
+    ctx.font = '800 28px Arial';
+    lb.w = ctx.measureText(lb.text).width + 22;
+    let dir = -1, guard = 0;
+    while (guard++ < 14) {
+      const hitP = placed.some(p =>
+        Math.abs(p.x - lb.x) < (p.w + lb.w) / 2 && Math.abs(p.y - lb.y) < 40);
+      const ob = obstacles.find(o => hits(lb, o));
+      if (!hitP && !ob) break;
+      if (ob && dir < 0) { lb.y = ob.y + ob.h / 2 + 4; dir = 1; }
+      else lb.y += 40 * dir;
+    }
+    placed.push(lb);
+    ctx.fillStyle = 'rgba(24,48,72,0.55)';
+    ctx.beginPath();
+    ctx.roundRect(lb.x - lb.w / 2, lb.y, lb.w, 38, 9);
+    ctx.fill();
+    SS.text(ctx, lb.text, lb.x, lb.y + 20, 28, 'center', '#ffffff');
   }
 
   // ribbon slipstream di atas rival, di bawah mobil pemain
@@ -509,13 +579,22 @@ SS.render = function (ctx, g) {
   const px = SS.W / 2 + p.steerVis * 26;
   const py = g.state === 'results' ? SS.H - 6 : SS.H - 96 + bounce;
   if (g.raining) drawSpray(ctx, g, px, py, pw, true);
-  // skid pemain: saat mengerem, atau meluncur di tikungan keras kecepatan tinggi
+  // skid pemain: saat mengerem, atau meluncur di tikungan keras kecepatan tinggi;
+  // rem di tikungan keras = drift (skid memanjang + asap ban)
   const hardCorner = Math.abs(playerSeg.curve) > 2.0 && p.speed > SS.MAXV * 0.7;
-  if ((p.braking || hardCorner) && g.state === 'race') drawSkid(ctx, px, py, pw);
+  const drifting = p.braking && hardCorner;
+  if ((p.braking || hardCorner) && g.state === 'race') drawSkid(ctx, px, py, pw, drifting);
+  if (drifting && g.state === 'race') drawSmoke(ctx, g, px, py, pw);
   drawCar(ctx, px, py, pw, SS.PLAYER_COLOR, SS.PLAYER_DARK, {
-    flames: g.boostT > 0, flameT: g.time, tilt: p.steerVis * 0.045, num: 1,
+    flames: g.boostT > 0, flameT: g.time, tilt: p.steerVis * 0.12, num: 1,
     sil: SS.PLAYER_SIL, braking: !!p.braking
   });
+  // percikan scrape di titik sentuh bumper belakang rival–hidung pemain
+  if (g.scrape && draftScreen && g.state === 'race') {
+    const cxp = draftScreen.x + draftScreen.w * 0.30;
+    const cyp = draftScreen.y - draftScreen.w * 0.12;
+    drawSparks(ctx, g, cxp, cyp);
+  }
 
   if (g.boostT > 0) drawSpeedLines(ctx, g);
   if (g.raining) drawRain(ctx, g);

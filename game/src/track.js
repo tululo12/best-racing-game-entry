@@ -98,19 +98,52 @@ function finishTrack(segs, rng) {
       s.sprites.push({ kind: 'chevron', offset: (s.curve > 0 ? -1.3 : 1.3), scale: 1, dir: s.curve > 0 ? 1 : -1 });
     }
     // papan iklan sesekali (cukup dekat agar utuh di frame)
-    if (i % 47 === 20 && i !== 302) {
+    if (i % 47 === 20 && i !== 302 && i !== 396) {
       s.sprites.push({ kind: 'board', offset: side * 1.55, scale: 1, text: boards[boardIdx++ % boards.length] });
     }
   }
 
-  // Papan penanda tikungan keras kanan: terbaca utuh dari pendekatan segmen 284.
-  segs[300].sprites.push({ kind: 'board', offset: -1.55, scale: 1, text: 'BOOST ZONE' });
+  // Papan penanda tikungan keras kanan di sisi KANAN segmen 302: terbaca utuh
+  // dari pendekatan segmen 284 (sisi kiri tertutup minimap + bodi VEX kontak
+  // dekat; segmen 302 cukup jauh agar papan utuh di frame dan lepas dari PELL).
+  segs[302].sprites.push({ kind: 'board', offset: 1.14, scale: 1, text: 'BOOST ZONE' });
+  // Tanpa papan di pandangan hairpin hujan: area kiri ditempati minimap (L2),
+  // papan setengah tertutup lebih buruk daripada tidak ada; chevron tetap ada.
 
   // Gantry finis di segmen 0.
   segs[0].sprites.push({ kind: 'gantry', offset: 0, scale: 1 });
 
   return segs;
 }
+
+// Outline bentuk trek untuk minimap: integrasikan heading dari kurva segmen,
+// lalu koreksi penutup loop (distribusikan selisih akhir agar ujung bertemu).
+// Hasil di-cache pada array segs agar tidak dihitung ulang tiap frame.
+SS.buildTrackOutline = function (segs) {
+  if (segs._outline) return segs._outline;
+  const n = segs.length;
+  // haluskan kurva (rata-rata bergerak ±6 segmen) agar outline tidak kusut
+  const sm = segs.map((s, i) => {
+    let sum = 0, cnt = 0;
+    for (let k = -6; k <= 6; k++) { sum += segs[(i + k + n) % n].curve; cnt++; }
+    return sum / cnt;
+  });
+  const raw = [];
+  let heading = 0, x = 0, y = 0;
+  for (let i = 0; i < n; i++) {
+    raw.push({ x: x, y: y });
+    heading += sm[i] * 0.016;
+    x += Math.sin(heading);
+    y -= Math.cos(heading);
+  }
+  // koreksi penutup: geser titik sebanding indeks agar titik akhir = titik awal
+  const pts = raw.map((p, i) => ({
+    x: p.x - (x * i) / n,
+    y: p.y - (y * i) / n
+  }));
+  segs._outline = pts;
+  return pts;
+};
 
 // Segmen pada posisi z (membungkus lap).
 SS.segAt = function (segs, z) {

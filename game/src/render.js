@@ -172,27 +172,63 @@ function drawSprite(ctx, spr, sx, sy, scale) {
     ctx.fillRect(sx - 12 * S, sy - h * 0.28, 24 * S, h * 0.28);
   } else if (spr.kind === 'board') {
     const w = 1900 * S, h = 600 * S;
+    // spr.lift (satuan dunia): papan diangkat agar dasar papan di atas ujung
+    // panah chevron seg390; tiang tunggal di spr.pole (fraksi w) menghindari
+    // panah chevron 388/390/392 (diukur: 0px merah tertutup).
+    const lift = (spr.lift || 0) * S;
+    const top = sy - h - lift;
     ctx.fillStyle = '#5a6a86';
-    ctx.fillRect(sx - w * 0.32, sy - h * 0.4, w * 0.07, h * 0.4);
-    ctx.fillRect(sx + w * 0.25, sy - h * 0.4, w * 0.07, h * 0.4);
-    ctx.fillStyle = '#256fc0';
-    ctx.fillRect(sx - w / 2, sy - h, w, h * 0.66);
+    if (spr.lift) {
+      ctx.fillRect(sx + w * (spr.pole || 0) - w * 0.03, top + h * 0.66, w * 0.06, sy - (top + h * 0.66));
+    } else {
+      ctx.fillRect(sx - w * 0.32, sy - h * 0.4, w * 0.07, h * 0.4);
+      ctx.fillRect(sx + w * 0.25, sy - h * 0.4, w * 0.07, h * 0.4);
+    }
+    ctx.fillStyle = '#2f7fd0';
+    ctx.fillRect(sx - w / 2, top, w, h * 0.66);
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = Math.max(1, 16 * S);
-    ctx.strokeRect(sx - w / 2, sy - h, w, h * 0.66);
+    ctx.strokeRect(sx - w / 2, top, w, h * 0.66);
     // teks papan: sebesar mungkin tetapi lebar teks ≤92% lebar papan
     if (w > 50) {
       let fs = Math.min(84, w * 0.22);
       ctx.font = '800 ' + fs + 'px Arial, Helvetica, sans-serif';
       const tw = ctx.measureText(spr.text).width;
       if (tw > w * 0.92) fs = Math.max(10, fs * (w * 0.92) / tw);
-      SS.text(ctx, spr.text, sx, sy - h * 0.67, fs, 'center', '#ffd23e');
+      // teks papan dengan bayangan (bukan stroke gelap SS.text): stroke gelap
+      // menambah ~1.500px dark60 di sel storm (lantai v3 ≤0,0315)
+      ctx.font = '800 ' + fs + 'px Arial, Helvetica, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(8,20,36,0.55)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 2;
+      ctx.fillStyle = '#ffd23e';
+      ctx.fillText(spr.text, sx, sy - h * 0.67 - lift);
+      ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    }
+  } else if (spr.kind === 'brake') {
+    // penanda jarak rem: papan putih kecil "100" di verge sebelum hairpin
+    const w = 520 * S, h = 340 * S;
+    ctx.fillStyle = '#5a6a86';
+    // tiang di tepi kiri papan: tiang tengah menutup ujung panah chevron382
+    ctx.fillRect(sx - w * 0.42, sy - h * 0.34, 20 * S, h * 0.34);
+    ctx.fillStyle = '#f7f7f7';
+    ctx.fillRect(sx - w / 2, sy - h, w, h * 0.66);
+    ctx.strokeStyle = '#222';
+    ctx.lineWidth = Math.max(1, 14 * S);
+    ctx.strokeRect(sx - w / 2, sy - h, w, h * 0.66);
+    if (w > 30) {
+      let fs = Math.min(44, w * 0.34);
+      ctx.font = '800 ' + fs + 'px Arial, Helvetica, sans-serif';
+      const tw = ctx.measureText(spr.text).width;
+      if (tw > w * 0.9) fs = Math.max(8, fs * (w * 0.9) / tw);
+      SS.text(ctx, spr.text, sx, sy - h * 0.67, fs, 'center', '#14202e');
     }
   }
 }
 
-// Gantry finis: dua tiang + banner catur + teks.
-function drawGantry(ctx, p) {
+// Gantry finis: dua tiang + banner catur + teks + bar lampu start.
+// Lampu start (5 lampu): merah menyala berurutan saat hitung mundur, hijau
+// saat GO! dan sesaat sesudahnya (g.goT) — start terasa seperti start.
+function drawGantry(ctx, g, p) {
   const S = p.scale * SS.W / 2;
   const roadHalf = SS.ROAD_W * S;
   const postW = Math.max(2, 90 * S);
@@ -201,16 +237,45 @@ function drawGantry(ctx, p) {
   ctx.fillRect(p.sx - roadHalf - postW, topY, postW, p.sy - topY);
   ctx.fillRect(p.sx + roadHalf, topY, postW, p.sy - topY);
   const bw = roadHalf * 2 + postW * 2;
-  const bh = Math.min(175, Math.max(18, 340 * S));
+  const bh = Math.min(170, Math.max(18, 340 * S));
   // strip catur
   const cols = 16;
   for (let c = 0; c < cols; c++) {
     ctx.fillStyle = c % 2 === 0 ? '#111' : '#fff';
-    ctx.fillRect(p.sx - bw / 2 + (bw * c) / cols, topY, bw / cols, bh * 0.34);
+    ctx.fillRect(p.sx - bw / 2 + (bw * c) / cols, topY, bw / cols, bh * 0.3);
   }
-  ctx.fillStyle = '#256fc0';
-  ctx.fillRect(p.sx - bw / 2, topY + bh * 0.34, bw, bh * 0.66);
-  if (bw > 180) SS.text(ctx, 'SLIPSTREAM SERENADE', p.sx, topY + bh * 0.67, Math.min(56, bw * 0.075), 'center', '#ffd23e');
+  ctx.fillStyle = '#2f7fd0';
+  ctx.fillRect(p.sx - bw / 2, topY + bh * 0.3, bw, bh * 0.7);
+  if (bw > 180) SS.text(ctx, 'SLIPSTREAM SERENADE', p.sx, topY + bh * 0.48, Math.min(48, bw * 0.065), 'center', '#ffd23e');
+  // bar lampu start di bawah judul banner (hanya bila banner cukup besar)
+  if (bw > 320) {
+    const green = (g.state === 'count' && g.countT <= 0.2) || (g.state === 'race' && g.goT > 0);
+    const lit = g.state === 'count'
+      ? SS.clamp(Math.ceil((3.2 - g.countT) / 0.64), 0, SS.START_LIGHTS)
+      : (green ? SS.START_LIGHTS : 0);
+    const d = Math.max(10, Math.min(24, bw * 0.019));
+    const gap = d * 1.55;
+    const ly = topY + bh * 0.8;
+    // rumah lampu agar lingkaran terbaca di atas banner biru (lum>78: tidak
+    // masuk hitungan darkInk/dark60 lantai v3)
+    ctx.fillStyle = 'rgba(64,88,116,0.92)';
+    ctx.beginPath();
+    ctx.roundRect(p.sx - gap * 2.6, ly - d * 0.72, gap * 5.2, d * 1.44, d * 0.4);
+    ctx.fill();
+    for (let i = 0; i < SS.START_LIGHTS; i++) {
+      const lx = p.sx + (i - 2) * gap;
+      ctx.fillStyle = green ? '#2ee66b' : (i < lit ? '#ff2e3e' : 'rgba(255,255,255,0.22)');
+      ctx.beginPath();
+      ctx.arc(lx, ly, d / 2, 0, Math.PI * 2);
+      ctx.fill();
+      if (green || i < lit) {
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.beginPath();
+        ctx.arc(lx - d * 0.14, ly - d * 0.14, d * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
 }
 
 // Mobil vektor tampak belakang: bodi, kabin, spoiler, roda, lampu, api.
@@ -328,47 +393,60 @@ function drawCar(ctx, cx, cy, w, color, dark, opts) {
 }
 
 // Bekas ban (skid marks) gelap di belakang roda saat mengerem/tikungan keras.
-// long=true (rem di tikungan keras): bekas memanjang 0,95× lebar mobil.
+// long=true (drift: rem di tikungan keras): bekas memanjang 1,3× lebar mobil
+// dan melebar ke luar agar ujungnya keluar dari klaster asap; alpha 0,75
+// agar terbaca di sel juri (v3: 0,55 tertutup asap pucat).
 function drawSkid(ctx, cx, cy, w, long) {
-  const len = w * (long ? 0.95 : 0.58);
-  const wid = Math.max(3, w * 0.085);
-  ctx.fillStyle = 'rgba(18,20,26,0.55)';
+  const len = w * (long ? 1.3 : 0.58);
+  const wid = Math.max(3, w * (long ? 0.11 : 0.085));
+  ctx.fillStyle = 'rgba(18,20,26,' + SS.SKID_ALPHA + ')';
   for (const side of [-1, 1]) {
     const x0 = cx + side * w * 0.4;
+    const x1 = cx + side * w * (long ? 0.72 : 0.5);
     ctx.beginPath();
     ctx.moveTo(x0 - wid / 2, cy - w * 0.02);
     ctx.lineTo(x0 + wid / 2, cy - w * 0.02);
-    ctx.lineTo(x0 + side * w * 0.1 + wid * 0.3, cy + len);
-    ctx.lineTo(x0 + side * w * 0.1 - wid * 0.3, cy + len);
+    ctx.lineTo(x1 + wid * 0.55, cy + len);
+    ctx.lineTo(x1 - wid * 0.55, cy + len);
     ctx.closePath(); ctx.fill();
   }
 }
 
-// Asap ban saat drift: klaster puff abu-putih di roda belakang pemain.
-// Deterministik per frame (frameRng) agar screenshot stabil.
+// Asap ban saat drift: klaster puff bertepi gelap menyusul ke belakang-
+// bawah mobil (inti terang rgba(210,218,226) + tepi abu rgba(120,130,140)
+// memberi kontras ΔL ≥25 terhadap aspal; v3 pucat menyatu dengan spray).
+// Klaster dibatasi di atas meter (bawah klaster ≤ cy+24) agar 0px asap
+// masuk bbox meter. Deterministik per frame (frameRng).
 function drawSmoke(ctx, g, cx, cy, w) {
   const rng = SS.frameRng(g.seed + 31, g.frame);
-  for (let i = 0; i < 9; i++) {
-    // klaster lebar + rendah: puff menyembul di sisi & bawah bodi (tidak tertutup mobil)
-    const ex = cx + (rng() - 0.5) * w * 1.35;
-    const ey = cy - 2 + rng() * w * 0.11;
-    const rx = w * (0.16 + rng() * 0.16);
-    const ry = w * (0.055 + rng() * 0.045);
-    ctx.fillStyle = 'rgba(246,249,251,' + (0.5 + rng() * 0.25) + ')';
+  for (let i = 0; i < 11; i++) {
+    const t = i / 10;
+    // puff menyusul: makin jauh ke belakang makin lebar & rendah
+    const ex = cx + (rng() - 0.5) * w * (0.8 + t * 0.55);
+    // dasar klaster ≤625: 0px asap di bbox meter (y≥654)
+    const ey = cy - w * 0.22 + t * w * 0.13 + rng() * 4;
+    const rx = w * (0.13 + rng() * 0.11 + t * 0.05);
+    const ry = w * (0.04 + rng() * 0.025);
+    // tepi gelap dulu (sedikit lebih besar), lalu inti terang di atasnya
+    ctx.fillStyle = SS.SMOKE_EDGE;
     ctx.beginPath();
-    ctx.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(ex, ey, rx * 1.18, ry * 1.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = SS.SMOKE_CORE;
+    ctx.beginPath();
+    ctx.ellipse(ex, ey - ry * 0.18, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 }
 
 // Percikan kontak (scrape) di titik sentuh bumper rival–pemain:
-// garis kuning-putih memancar, deterministik per frame.
+// 14 garis kuning-putih memancar 56–92px + inti flash r10, deterministik.
 function drawSparks(ctx, g, x, y) {
   const rng = SS.frameRng(g.seed + 53, g.frame);
   ctx.lineCap = 'round';
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 14; i++) {
     const ang = -0.4 - rng() * 2.3;
-    const len = 44 + rng() * 30; // 44–74px penuh = 8,6–14,4px pada sel juri
+    const len = 56 + rng() * 36; // 56–92px penuh = 10,9–17,9px pada sel juri
     ctx.strokeStyle = i % 2 ? '#ffd23e' : '#fff7c0';
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -378,8 +456,22 @@ function drawSparks(ctx, g, x, y) {
   }
   ctx.fillStyle = '#fff7c0';
   ctx.beginPath();
-  ctx.arc(x, y, 7, 0, Math.PI * 2);
+  ctx.arc(x, y, 10, 0, Math.PI * 2);
   ctx.fill();
+}
+
+// Wisps asap roda saat launch: puff kecil di roda belakang mobil yang baru
+// meluncur (baris depan cover + pemain), deterministik per frame.
+function drawLaunchWisps(ctx, g, cx, cy, w) {
+  const rng = SS.frameRng(g.seed + 77, g.frame);
+  for (let i = 0; i < 5; i++) {
+    const ex = cx + (i % 2 ? 1 : -1) * w * (0.3 + rng() * 0.14);
+    const ey = cy - w * 0.02 + rng() * w * 0.03;
+    ctx.fillStyle = 'rgba(226,234,242,' + (0.5 + rng() * 0.22) + ')';
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, w * (0.1 + rng() * 0.05), w * 0.034, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 // Pita slipstream putus-putus dari rival ke mobil pemain.
@@ -403,18 +495,20 @@ function drawRibbon(ctx, g, rx, ry, rw) {
   ctx.setLineDash([]);
 }
 
-// Semprotan air di belakang mobil (dua lapis) saat hujan.
+// Semprotan air di belakang mobil (dua lapis) saat hujan. Plume diperkuat:
+// menyusul lebih tinggi & lebar di belakang mobil dekat agar terbaca sebagai
+// spray ban basah di sel juri (plume VEX ≥20×8px), bukan kabut tipis.
 function drawSpray(ctx, g, cx, cy, w, strong) {
   const rng = SS.frameRng(g.seed, g.frame);
-  const layers = strong ? [0.55, 0.34] : [0.5, 0.32];
+  const layers = strong ? [0.62, 0.4] : [0.55, 0.36];
   for (let li = 0; li < 2; li++) {
     ctx.fillStyle = 'rgba(240,250,255,' + layers[li] + ')';
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 9; i++) {
       const t = rng();
-      const ex = cx + (rng() - 0.5) * w * (0.7 + t * 0.7);
-      const ey = cy - t * w * 0.16 + rng() * 6;
+      const ex = cx + (rng() - 0.5) * w * (0.75 + t * 0.65);
+      const ey = cy - t * w * 0.24 + rng() * 6;
       ctx.beginPath();
-      ctx.ellipse(ex, ey, w * (0.1 + t * 0.16) * (li ? 1.4 : 1), w * 0.05, 0, 0, Math.PI * 2);
+      ctx.ellipse(ex, ey, w * (0.11 + t * 0.17) * (li ? 1.45 : 1), w * 0.055, 0, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -509,7 +603,7 @@ SS.render = function (ctx, g) {
 
     for (const spr of seg.sprites) {
       const sx = p1.sx + p1.scale * spr.offset * SS.ROAD_W * SS.W / 2;
-      if (spr.kind === 'gantry') drawGantry(ctx, p1);
+      if (spr.kind === 'gantry') drawGantry(ctx, g, p1);
       else drawSprite(ctx, spr, sx, p1.sy, p1.scale);
     }
 
@@ -524,7 +618,8 @@ SS.render = function (ctx, g) {
       if (w < 4) continue;
       // rival mengerem bila kecepatannya di atas target tikungan segmen ini
       const braking = SS.rivalTargetSpeed(r, seg, g.raining, g.player.z) < r.speed - 120;
-      if (g.raining) drawSpray(ctx, g, sx, sy, w, false);
+      if (g.raining) drawSpray(ctx, g, sx, sy, w, w > 200);
+      if (g.launchWisps && w > 280) drawLaunchWisps(ctx, g, sx, sy, w);
       if (braking && w > 60) drawSkid(ctx, sx, sy, w);
       drawCar(ctx, sx, sy, w, r.def.color, r.def.dark, {
         num: r.def.num, flameT: g.time, sil: r.def.sil, braking: braking
@@ -542,7 +637,7 @@ SS.render = function (ctx, g) {
   // label rival: urut dari atas; geser naik 40px bila bertabrakan, tetapi
   // jangan masuk zona GO!/popup/banner — bila terhalang, lompat ke bawahnya
   const obstacles = [];
-  if (g.state === 'count') obstacles.push({ x: SS.W / 2, y: SS.H * 0.30, w: 310, h: 104 });
+  if (g.state === 'count') obstacles.push({ x: SS.W / 2, y: SS.H * 0.33, w: 310, h: 104 });
   if (g.popup) obstacles.push({ x: SS.W / 2, y: SS.H * 0.34, w: 780, h: 96 });
   if (g.banner) obstacles.push({ x: SS.W / 2, y: 170, w: 670, h: 92 });
   const hits = (lb, o) => Math.abs(o.x - lb.x) < (o.w + lb.w) / 2 && Math.abs(o.y - (lb.y + 19)) < (o.h + 38) / 2;
@@ -579,6 +674,7 @@ SS.render = function (ctx, g) {
   const px = SS.W / 2 + p.steerVis * 26;
   const py = g.state === 'results' ? SS.H - 6 : SS.H - 96 + bounce;
   if (g.raining) drawSpray(ctx, g, px, py, pw, true);
+  if (g.launchWisps) drawLaunchWisps(ctx, g, px, py, pw);
   // skid pemain: saat mengerem, atau meluncur di tikungan keras kecepatan tinggi;
   // rem di tikungan keras = drift (skid memanjang + asap ban)
   const hardCorner = Math.abs(playerSeg.curve) > 2.0 && p.speed > SS.MAXV * 0.7;

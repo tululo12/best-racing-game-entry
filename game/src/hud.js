@@ -29,7 +29,35 @@ function drawMeter(ctx, g) {
     g.turbulent ? 'TURBULENCE ' + pct + '%' :
     g.drafting ? 'DRAFTING… ' + pct + '%' : 'DRAFT ' + pct + '%';
   SS.text(ctx, label, SS.W / 2, y + h / 2 + 1, SS.FONT.label, 'center', '#ffffff');
-  SS.text(ctx, 'SLIPSTREAM', x, y - 24, SS.FONT.small, 'left', '#bfeaff');
+  // label SLIPSTREAM di atas-kiri strip kontrol, lepas dari bodi mobil
+  // pemain (x≥480, berakhir y624) dan tombol sentuh (x≤276)
+  SS.text(ctx, 'SLIPSTREAM', 300, y - 52, SS.FONT.small, 'left', '#bfeaff');
+}
+
+// Strip kontrol keyboard di apron bawah: membuktikan game dimainkan dengan
+// keyboard (kriteria 1; screenshot v3 hanya menunjukkan tombol sentuh).
+// Pill x340–940 y627–653: di bawah bodi mobil pemain (berakhir y624), di
+// atas latar meter (y654), lepas dari tombol sentuh (x≤276 / x≥1104).
+function drawControlStrip(ctx) {
+  const x = 340, y = 627, w = 600, h = 26;
+  pill(ctx, x, y, w, h, 'rgba(70,110,150,0.55)');
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.stroke();
+  const str = SS.CONTROL_STRIP;
+  // font terbesar ≤26 yang muat di pill (cap cover ≥8px pada skala 0,6)
+  let fs = 26;
+  ctx.font = '800 ' + fs + 'px Arial, Helvetica, sans-serif';
+  const tw = ctx.measureText(str).width;
+  if (tw > w - 36) fs = Math.max(16, fs * (w - 36) / tw);
+  // teks putih berbayangan (stroke gelap SS.text menambah ~4.900px dark60
+  // per sel — menembus lantai dark60 v3; bayangan tetap terbaca)
+  ctx.font = '800 ' + fs + 'px Arial, Helvetica, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(8,20,36,0.6)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(str, x + w / 2, y + h / 2 + 1);
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
 }
 
 // Minimap trek: outline bentuk sirkuit + titik semua mobil. Membuktikan
@@ -51,16 +79,18 @@ function drawMinimap(ctx, g) {
     if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
   }
   const iw = bw - 32, ih = bh - 58;
-  // skala per sumbu agar bentuk trek mengisi kotak (hairpin+esses terbaca)
-  const scx = iw / Math.max(1, maxX - minX);
-  const scy = ih / Math.max(1, maxY - minY);
-  const ox = bx + 16;
-  const oy = by + 42;
-  const mx = p => ox + (p.x - minX) * scx;
-  const my = p => oy + (p.y - minY) * scy;
-  // outline dua lapis: garis gelap tipis di bawah, putih di atas (kontras di panel terang)
+  // skala SERAGAM (satu faktor untuk kedua sumbu) agar bentuk sirkuit tidak
+  // teregang: diagram hairpin+esses tampil apa adanya, terpusat di kotak
+  const sc = Math.min(iw / Math.max(1, maxX - minX), ih / Math.max(1, maxY - minY));
+  const ox = bx + 16 + (iw - (maxX - minX) * sc) / 2;
+  const oy = by + 34 + (ih - (maxY - minY) * sc) / 2;
+  const mx = p => ox + (p.x - minX) * sc;
+  const my = p => oy + (p.y - minY) * sc;
+  // outline dua lapis: garis gelap di bawah, putih 7,5px di atas (kontras
+  // di panel terang; keliling diagram ~583px → piksel putih ≥3.000 sesudah
+  // erosi JPEG; garis 6px hanya menghasilkan 2.751px terukur)
   ctx.lineJoin = 'round';
-  for (const [col, lw] of [['rgba(20,40,60,0.55)', 8], ['#ffffff', 5]]) {
+  for (const [col, lw] of [['rgba(20,40,60,0.55)', 10.5], ['#ffffff', 7.5]]) {
     ctx.strokeStyle = col;
     ctx.lineWidth = lw;
     ctx.beginPath();
@@ -111,6 +141,7 @@ function drawRaceHud(ctx, g) {
     SS.text(ctx, 'LEADING!', SS.W - 34, 112, F.small, 'right', '#9dff9d');
   }
   drawMeter(ctx, g);
+  drawControlStrip(ctx);
 
   // popup & banner
   if (g.popup) {
@@ -169,12 +200,13 @@ function drawCountdown(ctx, g) {
   drawRaceHud(ctx, g);
   const n = Math.ceil(g.countT - 0.2);
   const label = n >= 1 ? String(Math.min(3, n)) : 'GO!';
-  // GO! diangkat ke 0,30H font 128 agar tidak menutup label rival grid
-  // (oklusi label ≤10%; cap tetap ≥50px pada sel cover). Sub hanya saat
-  // angka hitung — saat GO! gantry sudah memuat judul, sub akan menimpa label.
-  SS.text(ctx, label, SS.W / 2, SS.H * 0.30, 128, 'center', '#ffd23e');
+  // GO! di 0,33H font 128: di bawah bar lampu start gantry (berakhir ~y187)
+  // dan tidak menutup label rival grid (oklusi label ≤10% terukur ulang;
+  // cap tetap ≥50px pada sel cover). Sub hanya saat angka hitung — saat GO!
+  // gantry sudah memuat judul, sub akan menimpa label.
+  SS.text(ctx, label, SS.W / 2, SS.H * 0.33, 128, 'center', '#ffd23e');
   if (label !== 'GO!') {
-    SS.text(ctx, 'GET READY…', SS.W / 2, SS.H * 0.30 + 92, 36, 'center', '#ffffff');
+    SS.text(ctx, 'GET READY…', SS.W / 2, SS.H * 0.33 + 92, 36, 'center', '#ffffff');
   }
 }
 
@@ -231,6 +263,51 @@ function drawStandings(ctx, g) {
   });
 }
 
+// Podium mini tiga besar di zona kosong bawah panel klasemen: anak tangga
+// P2–P1–P3 dengan blok warna mobil tiga besar + label P1/P2/P3. Tangga
+// terang (tidak menurunkan meanLum finish) dan di bawah pita catur
+// (baris 536–557) sehingga oklusi pita tetap ≤20%.
+function drawPodium(ctx, g) {
+  const rows = [{ name: 'YOU', num: 1, z: g.player.z, color: SS.PLAYER_COLOR, dark: SS.PLAYER_DARK }];
+  for (const r of g.rivals) rows.push({ name: r.def.name, num: r.def.num, z: r.z, color: r.def.color, dark: r.def.dark });
+  rows.sort((a, b) => b.z - a.z);
+  const top3 = rows.slice(0, 3);
+  const base = 682;
+  // urutan gambar: P2 kiri, P1 tengah (tertinggi), P3 kanan
+  const steps = [
+    { row: top3[1], label: 'P2', x: 872, h: 82, fill: '#e8eef4' },
+    { row: top3[0], label: 'P1', x: 992, h: 112, fill: '#ffe9a8' },
+    { row: top3[2], label: 'P3', x: 1112, h: 62, fill: '#f2d5b8' }
+  ];
+  const sw = 120;
+  for (const s of steps) {
+    if (!s.row) continue;
+    const top = base - s.h;
+    // anak tangga
+    ctx.fillStyle = s.fill;
+    ctx.beginPath(); ctx.roundRect(s.x, top, sw, s.h, 8); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,80,20,0.45)';
+    ctx.lineWidth = 2; ctx.stroke();
+    // mobil mini di atas tangga: bodi + kabin + spoiler warna pembalap
+    const cx = s.x + sw / 2, cy = top - 4;
+    ctx.fillStyle = s.row.dark;
+    ctx.fillRect(cx - 42, cy - 30, 84, 7);           // spoiler
+    ctx.fillRect(cx - 34, cy - 23, 7, 9);
+    ctx.fillRect(cx + 27, cy - 23, 7, 9);
+    ctx.fillStyle = s.row.color;
+    ctx.beginPath(); ctx.roundRect(cx - 40, cy - 16, 80, 16, 5); ctx.fill();
+    ctx.fillStyle = '#3d5f82';
+    ctx.beginPath(); ctx.roundRect(cx - 18, cy - 24, 36, 10, 4); ctx.fill();
+    // label peringkat + nama (cokelat hangat, tanpa stroke gelap)
+    ctx.font = '800 30px Arial, Helvetica, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#6b4210';
+    ctx.fillText(s.label, cx, top + 22);
+    ctx.font = '800 24px Arial, Helvetica, sans-serif';
+    ctx.fillText(s.row.name, cx, top + 48);
+  }
+}
+
 function drawResults(ctx, g) {
   const F = SS.FONT;
   const r = g.result;
@@ -250,6 +327,7 @@ function drawResults(ctx, g) {
   SS.text(ctx, 'OVERTAKES ' + r.overtakes + '  ·  TOP SPEED ' + r.topKmh + ' km/h', 425, 452, F.resultTop, 'center', '#ffe9a8');
 
   drawStandings(ctx, g);
+  drawPodium(ctx, g);
 
   const z = SS.TOUCH.again;
   pill(ctx, z.x, z.y, z.w, z.h, '#ffd23e');

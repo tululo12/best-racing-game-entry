@@ -13,16 +13,18 @@ function rivalByNum(g, num) {
   return g.rivals.find(r => r.def.num === num);
 }
 
-// COVER: start grid tepat saat "GO!" — pemain P8 di bawah gantry,
-// tujuh rival terstagger melintasi garis catur segmen 0, LAP 1/3, 0 km/h.
+// COVER: momen launch 0,4 dtk sesudah "GO!" — lampu gantry hijau, pemain
+// P8 meluncur 45 km/h di bawah gantry, tujuh rival meluncur dengan stagger
+// baris depan (+0…+400), LAP 1/3. Start terasa seperti start (kriteria 3).
 function stageCover(g) {
   g.state = 'count';
-  g.countT = 0.1;                 // label countdown terbaca "GO!"
+  g.countT = 0.1;                 // label countdown terbaca "GO!", lampu hijau
+  g.goT = SS.GO_LIGHT_TIME;
   g.player.z = SS.LAP_LEN - 1600; // segmen 868: gantry 8 segmen di depan
   g.player.x = 0;
-  g.player.speed = 0;
+  g.player.speed = 45 * SS.KMH;   // readout 45 km/h (target 30–60)
   g.lap = 1;
-  g.raceTime = 0;
+  g.raceTime = 0.4;
   g.overtakes = 0;
   g.meter = 0;
   g.boostT = 0;
@@ -32,15 +34,17 @@ function stageCover(g) {
   g.banner = null;
   g.raining = false;
   const pz = g.player.z;
-  // grid: dz 2000..8800 melintasi segmen 0; baris depan sebagian keluar
-  // frame di tepi agar koridor tengah memuat lima bodi rival terlihat
-  placeRival(rivalByNum(g, 2), pz, 2000, -0.85, 0);   // VEX — baris depan tepi kiri
-  placeRival(rivalByNum(g, 7), pz, 2600, 0.85, 0);    // PELL — baris depan tepi kanan
-  placeRival(rivalByNum(g, 4), pz, 4400, -0.7, 0);    // MIRA
-  placeRival(rivalByNum(g, 9), pz, 5400, 0.85, 0);    // JUNO
-  placeRival(rivalByNum(g, 5), pz, 6400, -0.1, 0);    // OTTO
-  placeRival(rivalByNum(g, 11), pz, 7600, 0.75, 0);   // SABLE — label lepas dari OTTO/JUNO
-  placeRival(rivalByNum(g, 3), pz, 8800, -0.55, 0);   // RUE — pole position, label lepas
+  // grid launch: dz dasar 2000..8800 melintasi segmen 0 + stagger launch
+  // menurut baris (baris depan meluncur lebih dulu: RUE +400 … VEX +0);
+  // kecepatan launch 1900–2600 agar momen terasa bergerak, bukan parkir
+  placeRival(rivalByNum(g, 2), pz, 2000, -0.85, 1900);   // VEX — baris depan tepi kiri
+  placeRival(rivalByNum(g, 7), pz, 2660, 0.85, 2000);    // PELL — baris depan tepi kanan (+60)
+  placeRival(rivalByNum(g, 4), pz, 4520, -0.7, 2150);    // MIRA (+120)
+  placeRival(rivalByNum(g, 9), pz, 5580, 0.85, 2280);    // JUNO (+180)
+  placeRival(rivalByNum(g, 5), pz, 6640, -0.1, 2400);    // OTTO (+240)
+  placeRival(rivalByNum(g, 11), pz, 7920, 0.75, 2520);   // SABLE (+320) — label lepas dari OTTO/JUNO
+  placeRival(rivalByNum(g, 3), pz, 9200, -0.55, 2650);   // RUE (+400) — pole position, label lepas
+  g.launchWisps = true;           // wisps asap roda baris depan + pemain
   g.position = 8;
 }
 

@@ -9,6 +9,7 @@ SS.newGame = function (seed) {
     time: 0,                 // waktu simulasi global (untuk animasi)
     frame: 0,
     countT: 0,
+    goT: 0,                  // sisa lampu hijau gantry sesudah GO!
     raceTime: 0,
     player: { z: 0, x: 0, speed: 0, steerVis: 0, braking: false },
     rivals: SS.makeRivals(seed),
@@ -42,6 +43,7 @@ SS.newGame = function (seed) {
 SS.startRace = function (g) {
   g.state = 'count';
   g.countT = 3.2;
+  g.goT = 0;
   g.raceTime = 0;
   g.player = { z: 0, x: 0, speed: 0, steerVis: 0, braking: false };
   g.meter = 0; g.boostReady = false; g.boostT = 0; g.graceT = 0;
@@ -268,6 +270,7 @@ SS.step = function (g, dt) {
     g.countT -= dt;
     if (g.countT <= 0) {
       g.state = 'race';
+      g.goT = SS.GO_LIGHT_TIME; // lampu gantry hijau sesaat sesudah GO!
       setBanner(g, 'GO!', 1);
       SS.audioGo && SS.audioGo();
     }
@@ -276,6 +279,7 @@ SS.step = function (g, dt) {
 
   if (g.state === 'race') {
     g.raceTime += dt;
+    g.goT = Math.max(0, g.goT - dt);
     let ctl;
     if (g.autopilot && g.simMode) {
       ctl = SS.autopilotInput(g);

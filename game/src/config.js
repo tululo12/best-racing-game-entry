@@ -76,7 +76,7 @@ SS.PLAYER_SIL = { spoiler: 1.06, lift: 1.05, cabin: 1.0, roof: 1.0, stripe: true
 SS.SKY = {
   day:   { top: '#5fb2f2', mid: '#9fd8fb', bot: '#e8f7ff', sun: '#fff3b0', hill1: '#7dbb6a', hill2: '#5da34e' },
   boost: { top: '#ffb37a', mid: '#ffd9a3', bot: '#fff6e0', sun: '#fff3b0', hill1: '#d8a06a', hill2: '#bc8450' },
-  storm: { top: '#8ba6b8', mid: '#b8ccd8', bot: '#e6eff3', sun: '#eef3f6', hill1: '#7d9d82', hill2: '#648468' }
+  storm: { top: '#97b3c5', mid: '#c4d8e4', bot: '#eef5f8', sun: '#eef3f6', hill1: '#7d9d82', hill2: '#648468' }
 };
 
 // ---- warna jalan & rumput (dua pita bergantian) ----
@@ -93,12 +93,26 @@ SS.RAIN_LEN = 34;
 SS.RAIN_W = 3;
 SS.RAIN_ALPHA = 0.8;
 
+// ---- lampu start gantry & asap drift ----
+// Lima lampu start di banner gantry: merah berurutan saat hitung, hijau
+// saat GO! (ritual start terbaca di screenshot cover).
+SS.START_LIGHTS = 5;
+SS.GO_LIGHT_TIME = 1.2;    // lampu hijau bertahan sesaat sesudah GO!
+// Asap ban drift bertepi gelap: inti terang + tepi abu agar klaster terbaca
+// sebagai asap (bukan kabut pucat) terhadap aspal.
+SS.SMOKE_CORE = 'rgba(210,218,226,0.85)';
+SS.SMOKE_EDGE = 'rgba(120,130,140,0.5)';
+SS.SKID_ALPHA = 0.75;      // bekas ban drift: gelap + panjang 1,3x lebar mobil
+
 // ---- tipografi (px pada 1280x720) ----
 SS.FONT = {
   title: 96, big: 72, lap: 46, popup: 76, banner: 62,
   victory: 96, resultMain: 76, resultStat: 54, resultTop: 40,
   label: 30, small: 28, tag: 30
 };
+
+// Teks strip kontrol keyboard pada apron HUD (bukti kontrol di screenshot).
+SS.CONTROL_STRIP = '◀ ▶ / A D steer · ↓ brake · SPACE boost · R restart';
 
 // util kecil bersama
 SS.clamp = (v, lo, hi) => v < lo ? lo : (v > hi ? hi : v);

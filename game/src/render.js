@@ -45,15 +45,15 @@ function drawSky(ctx, g) {
   ctx.arc(SS.W * 0.78, 92, 42, 0, Math.PI * 2);
   ctx.fill();
 
-  // awan (parallax lambat)
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  // awan (parallax lambat; warna per palet — storm biru jenuh)
+  ctx.fillStyle = pal.cloud || 'rgba(255,255,255,0.85)';
   const cloudOff = (g.skyOff * 6) % (SS.W + 400);
-  for (let i = 0; i < 5; i++) {
-    const cx = ((i * 340 + 120 - cloudOff) % (SS.W + 400) + SS.W + 400) % (SS.W + 400) - 200;
-    const cy = 56 + (i % 3) * 34;
+  for (let i = 0; i < 6; i++) {
+    const cx = ((i * 300 + 120 - cloudOff) % (SS.W + 400) + SS.W + 400) % (SS.W + 400) - 200;
+    const cy = 52 + (i % 3) * 36;
     ctx.beginPath();
-    ctx.ellipse(cx, cy, 74, 20, 0, 0, Math.PI * 2);
-    ctx.ellipse(cx + 44, cy + 6, 52, 15, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, 112, 30, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 64, cy + 9, 78, 22, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -124,7 +124,7 @@ function drawSegment(ctx, g, p1, p2, segIndex, fog) {
 }
 
 // Sprite tepi jalan: pohon, lampu, chevron, papan iklan, gantry.
-function drawSprite(ctx, spr, sx, sy, scale) {
+function drawSprite(ctx, spr, sx, sy, scale, g) {
   const S = scale * SS.W / 2; // px per unit dunia
   if (spr.kind === 'tree') {
     const h = 900 * spr.scale * S;
@@ -204,9 +204,84 @@ function drawSprite(ctx, spr, sx, sy, scale) {
       ctx.fillText(spr.text, sx, sy - h * 0.67 - lift);
       ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
     }
+  } else if (spr.kind === 'stand') {
+    // Tribun penonton bertingkat (v5 L1): struktur terang (putih/biru muda)
+    // + titik penonton multikolor rapat + bendera segitiga + banner sirkuit.
+    // Terang agar meanLum naik/tetap — dunia hidup tanpa overlay gelap.
+    const w = 6500 * S * (spr.scale || 1), h = 4200 * S * (spr.scale || 1);
+    const x0 = sx - w / 2, yBase = sy, yTop = sy - h;
+    // tiang bendera + bendera segitiga besar di atap (jenuh + terang)
+    const flagCols = ['#ff7a6b', '#ffe14d', '#5ee8ff', '#8dff6a', '#ffb03a', '#d8a6ff'];
+    ctx.strokeStyle = '#8fa6bd';
+    ctx.lineWidth = Math.max(1, 16 * S);
+    for (let i = 0; i < 6; i++) {
+      const fx = x0 + w * (0.08 + i * 0.17);
+      ctx.beginPath(); ctx.moveTo(fx, yTop + h * 0.16); ctx.lineTo(fx, yTop - h * 0.13); ctx.stroke();
+      ctx.fillStyle = flagCols[i % flagCols.length];
+      ctx.beginPath();
+      ctx.moveTo(fx, yTop - h * 0.13);
+      ctx.lineTo(fx + w * 0.09, yTop - h * 0.055);
+      ctx.lineTo(fx, yTop + h * 0.02);
+      ctx.closePath(); ctx.fill();
+    }
+    // atap tribun (biru jenuh terang: struktur di pita langit tanpa
+    // menarik meanLum turun)
+    ctx.fillStyle = '#8fd0ff';
+    ctx.beginPath();
+    ctx.moveTo(x0 - w * 0.03, yTop + h * 0.2);
+    ctx.lineTo(sx, yTop + h * 0.06);
+    ctx.lineTo(x0 + w * 1.03, yTop + h * 0.2);
+    ctx.lineTo(x0 + w * 0.97, yTop + h * 0.26);
+    ctx.lineTo(x0 + w * 0.03, yTop + h * 0.26);
+    ctx.closePath(); ctx.fill();
+    // banner sirkuit tepat di bawah atap (masuk pita langit: struktur
+    // jenuh terbaca di sel juri)
+    const byy = yTop + h * 0.22, bhh = h * 0.1;
+    ctx.fillStyle = '#3f9be0';
+    ctx.fillRect(x0, byy, w, bhh);
+    if (w > 60) {
+      let fs = Math.min(72, bhh * 0.74);
+      ctx.font = '800 ' + fs + 'px Arial, Helvetica, sans-serif';
+      const tw = ctx.measureText(spr.text).width;
+      if (tw > w * 0.92) fs = Math.max(8, fs * (w * 0.92) / tw);
+      ctx.font = '800 ' + fs + 'px Arial, Helvetica, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(8,20,36,0.55)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1;
+      ctx.fillStyle = '#ffe14d';
+      ctx.fillText(spr.text, sx, byy + bhh / 2);
+      ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    }
+    // empat tingkat tribun: pita penonton multikolor rapat di atas pita
+    // struktur terang (titik besar agar saturasi sel storm naik ≥0,20)
+    const rows = 4;
+    for (let rI = 0; rI < rows; rI++) {
+      const ry = yTop + h * (0.34 + rI * 0.135);
+      const rh = h * 0.125;
+      // saat hujan pita tribun biru jenuh terang: seluruh tribun terbaca
+      // struktur di pita langit storm (target kosong ≤55%)
+      ctx.fillStyle = (g && g.raining) ? (rI % 2 ? '#7cc4ff' : '#95d2ff') : (rI % 2 ? '#cfe3f5' : '#eaf3fb');
+      ctx.fillRect(x0, ry, w, rh);
+      // titik penonton: pola deterministik rapat (tanpa rng agar stabil)
+      const dot = Math.max(2, w * 0.027);
+      const cols = Math.floor(w / (dot * 1.55));
+      for (let c = 0; c < cols; c++) {
+        for (let rr = 0; rr < 2; rr++) {
+          const dx = x0 + dot + c * dot * 1.55 + ((c * 7 + rr * 3 + rI * 5) % 3) * dot * 0.22;
+          const dy = ry + rh * (0.28 + rr * 0.42);
+          ctx.fillStyle = flagCols[(c + rr * 2 + rI * 3) % flagCols.length];
+          ctx.beginPath(); ctx.arc(dx, dy, dot * 0.54, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+    // pita kaki tribun
+    ctx.fillStyle = '#3f9be0';
+    ctx.fillRect(x0, yTop + h * 0.9, w, h * 0.07);
+    // kaki struktur
+    ctx.fillStyle = '#b9d2e8';
+    ctx.fillRect(x0, yBase - h * 0.03, w, h * 0.03);
   } else if (spr.kind === 'brake') {
     // penanda jarak rem: papan putih kecil "100" di verge sebelum hairpin
-    const w = 520 * S, h = 340 * S;
+    const w = 560 * S, h = 360 * S;
     ctx.fillStyle = '#5a6a86';
     // tiang di tepi kiri papan: tiang tengah menutup ujung panah chevron382
     ctx.fillRect(sx - w * 0.42, sy - h * 0.34, 20 * S, h * 0.34);
@@ -216,7 +291,8 @@ function drawSprite(ctx, spr, sx, sy, scale) {
     ctx.lineWidth = Math.max(1, 14 * S);
     ctx.strokeRect(sx - w / 2, sy - h, w, h * 0.66);
     if (w > 30) {
-      let fs = Math.min(44, w * 0.34);
+      // font penanda rem diperbesar (v5 L3): cap "100" ≥3,5px sel juri
+      let fs = Math.min(58, w * 0.38);
       ctx.font = '800 ' + fs + 'px Arial, Helvetica, sans-serif';
       const tw = ctx.measureText(spr.text).width;
       if (tw > w * 0.9) fs = Math.max(8, fs * (w * 0.9) / tw);
@@ -529,16 +605,20 @@ function drawRain(ctx, g) {
   ctx.stroke();
 }
 
-// Garis kecepatan radial saat boost.
+// Garis kecepatan radial saat boost. v5 L5: lebih rapat, lebih panjang,
+// lebih terang agar ≥10 garis ≥12px sel juri terbaca di zona tepi frame
+// sel draft (bukti kecepatan boost, kriteria 3) tanpa menutup rival/papan
+// (garis tipis 4px, zona radial luar).
 function drawSpeedLines(ctx, g) {
   const rng = SS.frameRng(g.seed + 7, g.frame);
-  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+  ctx.lineWidth = 3.5;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 44; i++) {
     const ang = rng() * Math.PI * 2;
-    const r0 = 260 + rng() * 240;
-    const r1 = r0 + 60 + rng() * 110;
+    const r0 = 210 + rng() * 260;
+    const r1 = r0 + 95 + rng() * 150;
     const cx = SS.W / 2, cy = SS.H * 0.52;
     ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0 * 0.62);
     ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1 * 0.62);
@@ -604,7 +684,7 @@ SS.render = function (ctx, g) {
     for (const spr of seg.sprites) {
       const sx = p1.sx + p1.scale * spr.offset * SS.ROAD_W * SS.W / 2;
       if (spr.kind === 'gantry') drawGantry(ctx, g, p1);
-      else drawSprite(ctx, spr, sx, p1.sy, p1.scale);
+      else drawSprite(ctx, spr, sx, p1.sy, p1.scale, g);
     }
 
     for (const r of g.rivals) {

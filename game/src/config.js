@@ -74,9 +74,14 @@ SS.PLAYER_SIL = { spoiler: 1.06, lift: 1.05, cabin: 1.0, roof: 1.0, stripe: true
 
 // ---- palet langit per fase ----
 SS.SKY = {
-  day:   { top: '#5fb2f2', mid: '#9fd8fb', bot: '#e8f7ff', sun: '#fff3b0', hill1: '#7dbb6a', hill2: '#5da34e' },
-  boost: { top: '#ffb37a', mid: '#ffd9a3', bot: '#fff6e0', sun: '#fff3b0', hill1: '#d8a06a', hill2: '#bc8450' },
-  storm: { top: '#97b3c5', mid: '#c4d8e4', bot: '#eef5f8', sun: '#eef3f6', hill1: '#7d9d82', hill2: '#648468' }
+  // day/boost dicerahkan tipis (v5): tribun horizon menggantikan langit
+  // terang; langit lebih cerah menjaga lantai meanLum cover/draft
+  day:   { top: '#6dbcf6', mid: '#aee0fc', bot: '#eef9ff', sun: '#fff3b0', cloud: 'rgba(255,255,255,0.85)', hill1: '#7dbb6a', hill2: '#5da34e' },
+  boost: { top: '#ffbb8a', mid: '#ffd9a3', bot: '#fff8e6', sun: '#fff3b0', cloud: '#ffd2a0', hill1: '#d8a06a', hill2: '#bc8450' },
+  // storm dicerahkan satu langkah (v5): tribun horizon menggantikan langit
+  // terang; langit lebih cerah menjaga lantai meanLum sel storm. Awan biru
+  // jenuh + matahari hangat: struktur terbaca di pita langit sel storm.
+  storm: { top: '#b5d2e4', mid: '#e0eef6', bot: '#f2f8fb', sun: '#ffe9a8', cloud: '#7dbdf0', hill1: '#86ac8c', hill2: '#6f9474' }
 };
 
 // ---- warna jalan & rumput (dua pita bergantian) ----

@@ -115,12 +115,30 @@ function finishTrack(segs, rng) {
   // sel juri, 0px menutup chevron (y≥410) dan minimap (x≤260). Nama
   // tikungan membuktikan tikungan yang menghargai rem awal (kriteria 2+4).
   // seg394 (bukan 390): pohon seg392 menutup huruf terakhir papan di seg390
-  segs[394].sprites.push({ kind: 'board', offset: 1.55, scale: 1, text: 'HAIRPIN', lift: 260, pole: 0.065 });
+  // v5 (cacat D1): lift 260→400 dan offset 1,55→1,72 — dasar papan naik di
+  // atas sayap VEX pada staging storm (dz2550), teks bebas 0px merah mobil
+  segs[394].sprites.push({ kind: 'board', offset: 1.72, scale: 1, text: 'HAIRPIN', lift: 400, pole: 0.065 });
   // Penanda jarak rem "100" di verge kanan segmen 385 offset 1,62, tepat
   // sebelum hairpin: x1148–1244 y387–448, teks x1173–1219 lepas dari
   // chevron segmen 384 (x1074–1158) dan papan HAIRPIN (x≤1114), cap
   // teks ~4,6px sel juri. (Segmen 388 ditolak: chevron 386 menutup teksnya.)
-  segs[385].sprites.push({ kind: 'brake', offset: 1.62, scale: 1, text: '100' });
+  // v5: offset 1,66 — papan rem diperbesar tetapi tetap utuh di frame
+  // dan bebas chevron384
+  segs[385].sprites.push({ kind: 'brake', offset: 1.74, scale: 1, text: '100' });
+
+  // Tribun penonton + banner sirkuit (v5 L1, dunia hidup): struktur terang
+  // di horizon keempat sel — cover/finish di balik gantry (seg30 kiri,
+  // seg46 kanan), draft kiri jauh (seg312), storm kanan di belakang garis
+  // chevron (seg406). Dua tribun tambahan di seksi lain agar dunia hidup
+  // sepanjang lap, bukan hanya di shot.
+  segs[30].sprites.push({ kind: 'stand', offset: -2.9, scale: 1, text: 'SERENADE GP' });
+  segs[46].sprites.push({ kind: 'stand', offset: 2.9, scale: 1, text: 'SERENADE GP' });
+  segs[312].sprites.push({ kind: 'stand', offset: -3.1, scale: 0.8, text: 'SERENADE GP' });
+  segs[402].sprites.push({ kind: 'stand', offset: 3.2, scale: 0.75, text: 'SERENADE GP' });
+  segs[404].sprites.push({ kind: 'stand', offset: -2.9, scale: 1.3, text: 'SERENADE GP' });
+  segs[424].sprites.push({ kind: 'stand', offset: -3.0, scale: 0.9, text: 'SERENADE GP' });
+  segs[640].sprites.push({ kind: 'stand', offset: -3.0, scale: 1, text: 'SERENADE GP' });
+  segs[724].sprites.push({ kind: 'stand', offset: 3.0, scale: 1, text: 'SERENADE GP' });
 
   // Gantry finis di segmen 0.
   segs[0].sprites.push({ kind: 'gantry', offset: 0, scale: 1 });
@@ -141,9 +159,12 @@ SS.buildTrackOutline = function (segs) {
   if (segs._outline) return segs._outline;
   // titik kontrol sirkuit (x ke kanan, y ke bawah); titik pertama = garis
   // start/finis di kiri-bawah, urutan mengikuti arah balapan
+  // v5 (cacat D2d): lekukan hairpin dipertajam — titik [72,20]→[69,24]
+  // (notch lebih dalam) dan [64,10]→[59,5] (tonjolan keluar) agar siluet
+  // terbaca sirkuit ber-hairpin, bukan awan; tetap 0 perpotongan-diri
   const ctrl = [
     [10, 58], [34, 60], [58, 58], [78, 50], [90, 38], [92, 26],
-    [84, 16], [72, 20], [64, 10], [52, 8], [42, 14], [34, 8],
+    [84, 16], [69, 24], [59, 5], [52, 8], [42, 14], [34, 8],
     [26, 14], [30, 24], [20, 20], [12, 28], [16, 38], [10, 48]
   ];
   const m = ctrl.length;

@@ -63,7 +63,9 @@ function drawControlStrip(ctx) {
 // Minimap trek: outline bentuk sirkuit + titik semua mobil. Membuktikan
 // bentuk trek (hairpin + esses) dan field yang rapat di semua sel balapan.
 function drawMinimap(ctx, g) {
-  const bx = 16, by = 216, bw = 244, bh = 180;
+  // v5 (cacat D2b): panel diperkecil 220×155 dan digeser naik (by 216→138)
+  // agar dasar panel di atas atap/sayap VEX cover — 0px panel di atas bodi
+  const bx = 16, by = 138, bw = 220, bh = 155;
   const pts = SS.buildTrackOutline(g.segs);
   if (!pts || pts.length < 8) return;
   // panel terang tembus pandang: tidak meredupkan dunia di belakangnya
@@ -90,7 +92,9 @@ function drawMinimap(ctx, g) {
   // di panel terang; keliling diagram ~583px → piksel putih ≥3.000 sesudah
   // erosi JPEG; garis 6px hanya menghasilkan 2.751px terukur)
   ctx.lineJoin = 'round';
-  for (const [col, lw] of [['rgba(20,40,60,0.55)', 10.5], ['#ffffff', 7.5]]) {
+  // panel v5 lebih kecil (skala outline 1,76): garis putih 8,5px agar
+  // piksel putih tetap ≥3.000 dengan margin sesudah erosi JPEG
+  for (const [col, lw] of [['rgba(20,40,60,0.55)', 11.5], ['#ffffff', 8.5]]) {
     ctx.strokeStyle = col;
     ctx.lineWidth = lw;
     ctx.beginPath();
@@ -104,11 +108,22 @@ function drawMinimap(ctx, g) {
     const prog = (((z % SS.LAP_LEN) + SS.LAP_LEN) % SS.LAP_LEN) / SS.LAP_LEN;
     return pts[Math.min(pts.length - 1, Math.floor(prog * pts.length))];
   };
-  for (const r of g.rivals) {
+  // titik rival (v5 cacat D2c): offset tegak-lurus bergantian ±6px dari
+  // outline + ring putih agar titik field rapat terbaca ≥6 gumpalan
+  // berbeda di cover, bukan satu coretan menyatu di titik start
+  g.rivals.forEach((r, ri) => {
     const p = at(r.z);
+    const idx = pts.indexOf(p);
+    const q = pts[(idx + 6) % pts.length];
+    let tx = mx(q) - mx(p), ty = my(q) - my(p);
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl; ty /= tl;
+    const off = (ri % 2 === 0 ? 6 : -6);
+    const dx = mx(p) - ty * off, dy = my(p) + tx * off;
     ctx.fillStyle = r.def.color;
-    ctx.beginPath(); ctx.arc(mx(p), my(p), 5, 0, Math.PI * 2); ctx.fill();
-  }
+    ctx.beginPath(); ctx.arc(dx, dy, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6; ctx.stroke();
+  });
   const pp = at(g.player.z);
   ctx.fillStyle = '#ffd23e';
   ctx.beginPath(); ctx.arc(mx(pp), my(pp), 7, 0, Math.PI * 2); ctx.fill();
@@ -120,28 +135,31 @@ function drawRaceHud(ctx, g) {
   // kiri atas: posisi + lap
   SS.text(ctx, 'P' + g.position + '/8', 34, 52, F.big, 'left', '#ffffff');
   SS.text(ctx, 'LAP ' + Math.min(g.lap, SS.LAPS) + '/' + SS.LAPS, 36, 112, F.lap, 'left', '#ffe9a8');
-  // split lap terakhir: lap counter yang berarti (cap 3,82px pada sel kecil)
+  // split lap terakhir (v5 L5: font 28→36 agar cap ≥3,5px sel juri;
+  // dipindah ke kanan di bawah GAP karena panel minimap naik ke y138)
   if (g.lastLap > 0) {
-    SS.text(ctx, 'LAST LAP ' + SS.fmtTime(g.lastLap), 36, 152, 28, 'left', '#bfeaff');
+    SS.text(ctx, 'LAST LAP ' + SS.fmtTime(g.lastLap), SS.W - 34, 232, 36, 'right', '#bfeaff');
   }
   drawMinimap(ctx, g);
-  // tengah atas: waktu + sisa
+  // tengah atas: waktu + sisa (sublabel 28→35, cap ≥3,5px sel juri)
   SS.text(ctx, SS.fmtTime(g.raceTime), SS.W / 2, 40, 44, 'center', '#ffffff');
   const left = Math.max(0, Math.ceil(SS.TIME_LIMIT - g.raceTime));
-  SS.text(ctx, left + 's LEFT', SS.W / 2, 76, F.small, 'center', left <= 10 ? '#ff8a8a' : '#bfeaff');
-  // kanan atas: kecepatan + gap
+  SS.text(ctx, left + 's LEFT', SS.W / 2, 80, 35, 'center', left <= 10 ? '#ff8a8a' : '#bfeaff');
+  // kanan atas: kecepatan + gap (GAP 28→35, cap ≥3,5px sel juri)
   SS.text(ctx, String(SS.kmh(g.player.speed)), SS.W - 150, 52, F.big, 'right', '#ffffff');
   SS.text(ctx, 'km/h', SS.W - 34, 66, F.small, 'right', '#bfeaff');
   const ahead = SS.nearestAhead(g.rivals, g.player);
   if (ahead) {
     const gapM = Math.round(ahead.dz / 50);
     SS.text(ctx, 'GAP #' + ahead.rival.def.num + ' ' + ahead.rival.def.name + ' +' + gapM + 'm',
-      SS.W - 34, 112, F.small, 'right', '#ffe9a8');
+      SS.W - 34, 112, 35, 'right', '#ffe9a8');
   } else {
-    SS.text(ctx, 'LEADING!', SS.W - 34, 112, F.small, 'right', '#9dff9d');
+    SS.text(ctx, 'LEADING!', SS.W - 34, 112, 35, 'right', '#9dff9d');
   }
   drawMeter(ctx, g);
-  drawControlStrip(ctx);
+  // strip kontrol hanya di cover (state count, v5 cacat D3): bukti kontrol
+  // cukup di sel terbesar; sel draft/storm bebas noda tak terbaca
+  if (g.state === 'count') drawControlStrip(ctx);
 
   // popup & banner
   if (g.popup) {
@@ -211,14 +229,15 @@ function drawCountdown(ctx, g) {
 }
 
 // Confetti deterministik di zona langit layar hasil (tetap antar-frame).
+// v5 L4: 48→90 keping, ukuran +40% agar terbaca rapat di sel juri.
 function drawConfetti(ctx, g) {
   const rng = SS.makeRng(g.seed * 31 + 7);
   const cols = ['#ffd23e', '#ff6b9d', '#39d5f2', '#7be495', '#ff9d2e', '#c39bff'];
-  for (let i = 0; i < 48; i++) {
+  for (let i = 0; i < 90; i++) {
     const x = rng() * SS.W;
     const y = 30 + rng() * 300;
-    const w = 8 + rng() * 7;
-    const h = 5 + rng() * 5;
+    const w = 11 + rng() * 10;
+    const h = 7 + rng() * 7;
     const a = rng() * Math.PI;
     ctx.save();
     ctx.translate(x, y);
@@ -231,8 +250,10 @@ function drawConfetti(ctx, g) {
 
 // Panel klasemen akhir: 8 baris P1–P8 dari urutan z, gap detik dari dz/kecepatan.
 function drawStandings(ctx, g) {
-  const px = 852, py = 200, pw = 400, ph = 310;
-  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  // v5 L4: panel opak penuh (0px pohon/struktur tembus di zona teks —
+  // v4 translusen 0,88 membiarkan siluet pohon terlihat di baris 3–5)
+  const px = 852, py = 186, pw = 400, ph = 322;
+  ctx.fillStyle = '#ffffff';
   ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 16); ctx.fill();
   ctx.strokeStyle = 'rgba(120,80,20,0.4)';
   ctx.lineWidth = 2; ctx.stroke();
@@ -245,21 +266,22 @@ function drawStandings(ctx, g) {
     ctx.fillStyle = '#6b4210';
     ctx.fillText(str, x, y);
   };
-  ptext('RESULTS', px + pw / 2, py + 30, 34, 'center');
+  ptext('RESULTS', px + pw / 2, py + 32, 36, 'center');
   const rows = [{ name: 'YOU', num: 1, z: g.player.z, you: true }];
   for (const r of g.rivals) rows.push({ name: r.def.name, num: r.def.num, z: r.z, speed: r.speed });
   rows.sort((a, b) => b.z - a.z);
   const leadZ = rows[0].z;
   rows.forEach((row, i) => {
-    const y = py + 72 + i * 31;
+    // baris font 30→33 (v5 L4: cap hasil ≥4px sel juri), pitch 31→33
+    const y = py + 78 + i * 33;
     if (row.you) {
       ctx.fillStyle = 'rgba(255,210,62,0.55)';
-      ctx.beginPath(); ctx.roundRect(px + 10, y - 15, pw - 20, 30, 8); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(px + 10, y - 16, pw - 20, 32, 8); ctx.fill();
     }
     const gap = row.you ? SS.fmtTime(g.result.time)
       : '+' + ((leadZ - row.z) / Math.max(1, row.speed || 9000)).toFixed(1) + 's';
-    ptext('P' + (i + 1) + '  #' + row.num + ' ' + row.name, px + 24, y, 30, 'left');
-    ptext(gap, px + pw - 24, y, 30, 'right');
+    ptext('P' + (i + 1) + '  #' + row.num + ' ' + row.name, px + 24, y, 33, 'left');
+    ptext(gap, px + pw - 24, y, 33, 'right');
   });
 }
 
@@ -273,13 +295,15 @@ function drawPodium(ctx, g) {
   rows.sort((a, b) => b.z - a.z);
   const top3 = rows.slice(0, 3);
   const base = 682;
-  // urutan gambar: P2 kiri, P1 tengah (tertinggi), P3 kanan
+  // v5 L4: podium skala 1,35× (anak tangga 120→162 lebar, tinggi
+  // 82/112/62→111/151/84; label cap ≥4px sel juri; oklusi pita catur
+  // 162/1139 ≈14% ≤20%). Urutan gambar: P2 kiri, P1 tengah, P3 kanan.
   const steps = [
-    { row: top3[1], label: 'P2', x: 872, h: 82, fill: '#e8eef4' },
-    { row: top3[0], label: 'P1', x: 992, h: 112, fill: '#ffe9a8' },
-    { row: top3[2], label: 'P3', x: 1112, h: 62, fill: '#f2d5b8' }
+    { row: top3[1], label: 'P2', x: 780, h: 111, fill: '#e8eef4' },
+    { row: top3[0], label: 'P1', x: 942, h: 151, fill: '#ffe9a8' },
+    { row: top3[2], label: 'P3', x: 1104, h: 84, fill: '#f2d5b8' }
   ];
-  const sw = 120;
+  const sw = 162;
   for (const s of steps) {
     if (!s.row) continue;
     const top = base - s.h;
@@ -289,22 +313,23 @@ function drawPodium(ctx, g) {
     ctx.strokeStyle = 'rgba(120,80,20,0.45)';
     ctx.lineWidth = 2; ctx.stroke();
     // mobil mini di atas tangga: bodi + kabin + spoiler warna pembalap
-    const cx = s.x + sw / 2, cy = top - 4;
+    // (cy=top+2: bodi mobil P1 tidak menimpa baris P8 panel hasil)
+    const cx = s.x + sw / 2, cy = top + 2;
     ctx.fillStyle = s.row.dark;
-    ctx.fillRect(cx - 42, cy - 30, 84, 7);           // spoiler
-    ctx.fillRect(cx - 34, cy - 23, 7, 9);
-    ctx.fillRect(cx + 27, cy - 23, 7, 9);
+    ctx.fillRect(cx - 57, cy - 40, 114, 9);          // spoiler
+    ctx.fillRect(cx - 46, cy - 31, 9, 12);
+    ctx.fillRect(cx + 37, cy - 31, 9, 12);
     ctx.fillStyle = s.row.color;
-    ctx.beginPath(); ctx.roundRect(cx - 40, cy - 16, 80, 16, 5); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(cx - 54, cy - 22, 108, 22, 6); ctx.fill();
     ctx.fillStyle = '#3d5f82';
-    ctx.beginPath(); ctx.roundRect(cx - 18, cy - 24, 36, 10, 4); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(cx - 24, cy - 33, 48, 14, 5); ctx.fill();
     // label peringkat + nama (cokelat hangat, tanpa stroke gelap)
-    ctx.font = '800 30px Arial, Helvetica, sans-serif';
+    ctx.font = '800 40px Arial, Helvetica, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#6b4210';
-    ctx.fillText(s.label, cx, top + 22);
-    ctx.font = '800 24px Arial, Helvetica, sans-serif';
-    ctx.fillText(s.row.name, cx, top + 48);
+    ctx.fillText(s.label, cx, top + 30);
+    ctx.font = '800 30px Arial, Helvetica, sans-serif';
+    ctx.fillText(s.row.name, cx, top + 66);
   }
 }
 

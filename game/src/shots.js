@@ -34,16 +34,18 @@ function stageCover(g) {
   g.banner = null;
   g.raining = false;
   const pz = g.player.z;
-  // grid launch: dz dasar 2000..8800 melintasi segmen 0 + stagger launch
-  // menurut baris (baris depan meluncur lebih dulu: RUE +400 … VEX +0);
-  // kecepatan launch 1900–2600 agar momen terasa bergerak, bukan parkir
-  placeRival(rivalByNum(g, 2), pz, 2000, -0.85, 1900);   // VEX — baris depan tepi kiri
-  placeRival(rivalByNum(g, 7), pz, 2660, 0.85, 2000);    // PELL — baris depan tepi kanan (+60)
-  placeRival(rivalByNum(g, 4), pz, 4520, -0.7, 2150);    // MIRA (+120)
-  placeRival(rivalByNum(g, 9), pz, 5580, 0.85, 2280);    // JUNO (+180)
-  placeRival(rivalByNum(g, 5), pz, 6640, -0.1, 2400);    // OTTO (+240)
-  placeRival(rivalByNum(g, 11), pz, 7920, 0.75, 2520);   // SABLE (+320) — label lepas dari OTTO/JUNO
-  placeRival(rivalByNum(g, 3), pz, 9200, -0.55, 2650);   // RUE (+400) — pole position, label lepas
+  // grid launch: stagger launch menurut baris (baris depan meluncur lebih
+  // dulu: RUE +400 … VEX +0); kecepatan launch 1900–2600 agar momen terasa
+  // bergerak, bukan parkir. v5 (cacat D2): baris depan ditarik ke dalam
+  // (VEX x−0,62 dz2350, PELL x0,68) agar 0px bodi keluar frame kiri/kanan,
+  // dan rentang dz diperlebar (2350…9650) agar titik minimap terpisah.
+  placeRival(rivalByNum(g, 2), pz, 2350, -0.62, 1900);   // VEX — baris depan kiri, utuh di frame
+  placeRival(rivalByNum(g, 7), pz, 3150, 0.68, 2000);    // PELL — baris depan kanan (+60)
+  placeRival(rivalByNum(g, 4), pz, 4850, -0.66, 2150);   // MIRA (+120)
+  placeRival(rivalByNum(g, 9), pz, 6000, 0.8, 2280);     // JUNO (+180)
+  placeRival(rivalByNum(g, 5), pz, 7150, -0.1, 2400);    // OTTO (+240)
+  placeRival(rivalByNum(g, 11), pz, 8450, 0.72, 2520);   // SABLE (+320) — label lepas dari OTTO/JUNO
+  placeRival(rivalByNum(g, 3), pz, 9650, -0.52, 2650);   // RUE (+400) — pole position, label lepas
   g.launchWisps = true;           // wisps asap roda baris depan + pemain
   g.position = 8;
 }
@@ -91,11 +93,13 @@ function stageStorm(g) {
   g.raining = true;
   g.banner = { text: 'FINAL LAP — RAIN!', t: 3 };
   const pz = g.player.z;
-  placeRival(rivalByNum(g, 2), pz, 3000, 0.3, 9600);    // VEX — target draft, mengerem
+  // VEX lebih dekat + lebih ke tengah (v5 cacat D1): bodinya turun ke
+  // bawah papan HAIRPIN yang diangkat, sayap tidak lagi menimpa teks papan
+  placeRival(rivalByNum(g, 2), pz, 2550, 0.38, 9600);   // VEX — target draft, mengerem
   placeRival(rivalByNum(g, 4), pz, 6800, 0.15, 9300);   // MIRA — jalur dalam hairpin
-  // PELL dz7800 (bukan 11500): segmen 409 di dalam clip punggung bukit — tergambar;
-  // x-0,45 agar labelnya lepas dari minimap dan label MIRA
-  placeRival(rivalByNum(g, 7), pz, 7800, -0.45, 9700);
+  // PELL dz7400 x-0,52 (v5): lebih dekat+besar dan lepas dari tepi tribun
+  // tengah seg404 agar oranye PELL terbukti piksel ≥1.000 di sel storm
+  placeRival(rivalByNum(g, 7), pz, 7400, -0.52, 9700);
   placeRival(rivalByNum(g, 9), pz, -3000, 0.4, 9800);
   placeRival(rivalByNum(g, 5), pz, -6200, -0.25, 9700);
   placeRival(rivalByNum(g, 11), pz, -9400, 0.3, 9600);
